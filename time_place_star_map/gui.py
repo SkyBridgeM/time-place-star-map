@@ -1,0 +1,981 @@
+"""NiceGUI application for the local Time & Place Star Map release.
+
+The page is deliberately a thin client of :class:`StarMapEngine`: it owns
+input state and presentation only.  It never imports the astronomy renderer or
+reimplements geocoding, timezone, print, or export rules.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import base64
+import copy
+import html
+import os
+import traceback
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any, Callable, Mapping
+
+from .engine import SUPPORTED_EXPORT_FORMATS, StarMapEngine
+from .errors import (
+    AmbiguousLocationError,
+    GUIUnavailableError,
+    StarMapError,
+)
+from .models import LocationCandidate, RenderResult, ResolvedLocation
+
+try:  # Keep core/CLI imports usable without the optional GUI dependency.
+    from nicegui import app, run, ui
+
+    NICEGUI_AVAILABLE = True
+except ImportError:  # pragma: no cover - depends on selected environment
+    app = None  # type: ignore[assignment]
+    run = None  # type: ignore[assignment]
+    ui = None  # type: ignore[assignment]
+    NICEGUI_AVAILABLE = False
+
+
+APP_TITLE = "TIME & PLACE STAR MAP"
+_PAGE_REGISTERED = False
+_PAPER_DIMENSIONS_MM = {
+    "a4": (210.0, 297.0),
+    "a3": (297.0, 420.0),
+    "a2": (420.0, 594.0),
+    "a1": (594.0, 841.0),
+}
+
+
+@dataclass
+class _GUIState:
+    engine: StarMapEngine
+    config: dict[str, Any] | None = None
+    location: ResolvedLocation | None = None
+    candidates: list[LocationCandidate] = field(default_factory=list)
+    pending_candidate: LocationCandidate | ResolvedLocation | None = None
+    result: RenderResult | None = None
+    project_path: Path | None = None
+    zoom: float = 1.0
+    busy: bool = False
+    technical_details: str = ""
+    dirty: bool = False
+    suppress_dirty: bool = False
+
+    def invalidate_preview(self) -> None:
+        """Mark the rendered result stale after any form edit."""
+
+        self.dirty = True
+        # Keeping a stale RenderResult around makes it too easy for a future
+        # callback to export it accidentally.  The files remain on disk, but
+        # the current form has no exportable result until Generate succeeds.
+        self.result = None
+
+    def clear_location(self) -> None:
+        """Drop a confirmed location and all candidate state."""
+
+        self.location = None
+        self.pending_candidate = None
+        self.candidates.clear()
+
+    @property
+    def preview_is_current(self) -> bool:
+        return self.result is not None and not self.dirty
+
+
+def _require_nicegui() -> None:
+    if not NICEGUI_AVAILABLE:
+        raise GUIUnavailableError(
+            "NiceGUI is not installed. Install the optional GUI dependencies with “python -m pip install -r requirements-gui.txt”."
+        )
+
+
+async def _io_bound(function: Callable[..., Any], *args: Any, **kwargs: Any) -> Any:
+    """Run the blocking renderer/geocoder away from NiceGUI's event loop."""
+
+    if run is not None and hasattr(run, "io_bound"):
+        return await run.io_bound(function, *args, **kwargs)
+    return await asyncio.to_thread(function, *args, **kwargs)
+
+
+def _error_message(error: BaseException) -> tuple[str, str]:
+    if isinstance(error, StarMapError):
+        return error.user_message, error.details or ""
+    if isinstance(error, ValueError):
+        return str(error) or "Please check the highlighted values.", ""
+    return "Something went wrong. See technical details for the original error.", traceback.format_exc()
+
+
+def _event_from_config(config: Mapping[str, Any] | None) -> Mapping[str, Any]:
+    value = (config or {}).get("event") if isinstance(config, Mapping) else {}
+    return value if isinstance(value, Mapping) else {}
+
+
+def _safe_float(value: Any) -> float | None:
+    try:
+        if value in (None, ""):
+            return None
+        return float(value)
+    except (TypeError, ValueError):
+        return None
+
+
+def _form_values_from_config(
+    config: Mapping[str, Any],
+    *,
+    custom_size_fallback: tuple[str, str] | None = None,
+) -> dict[str, Any]:
+    """Extract every editable GUI value from a renderer config.
+
+    Keeping this as a small pure helper makes Open/New use the same mapping
+    and gives the smoke tests a direct way to guard against partial restores.
+    ``custom_size_fallback`` is used only for the maintained starter project;
+    opening a malformed custom project preserves missing values as blanks.
+    """
+
+    event = _event_from_config(config)
+    display = config.get("display_metadata") if isinstance(config, Mapping) else {}
+    display = display if isinstance(display, Mapping) else {}
+    print_cfg = config.get("print") if isinstance(config, Mapping) else {}
+    print_cfg = print_cfg if isinstance(print_cfg, Mapping) else {}
+    visual = config.get("visual") if isinstance(config, Mapping) else {}
+    visual = visual if isinstance(visual, Mapping) else {}
+    constellations = visual.get("constellations") if isinstance(visual.get("constellations"), Mapping) else {}
+    bright_stars = visual.get("bright_star_labels") if isinstance(visual.get("bright_star_labels"), Mapping) else {}
+    planets = visual.get("planets") if isinstance(visual.get("planets"), Mapping) else {}
+
+    width = print_cfg.get("width_mm")
+    height = print_cfg.get("height_mm")
+    if custom_size_fallback and width in (None, ""):
+        width = custom_size_fallback[0]
+    if custom_size_fallback and height in (None, ""):
+        height = custom_size_fallback[1]
+
+    return {
+        "date": str(event.get("date") or ""),
+        "time": str(event.get("time") or ""),
+        "place": str(event.get("display_place") or event.get("place") or ""),
+        "paper_size": str(print_cfg.get("paper_size") or "a4").lower(),
+        "width_mm": "" if width in (None, "") else str(width),
+        "height_mm": "" if height in (None, "") else str(height),
+        "bleed_mm": str(print_cfg.get("bleed_mm") if print_cfg.get("bleed_mm") is not None else "0"),
+        "dpi": str(print_cfg.get("dpi") if print_cfg.get("dpi") is not None else "300"),
+        "crop_marks": bool(print_cfg.get("crop_marks", False)),
+        "custom_message": str(display.get("custom_message") or ""),
+        "show_constellation_lines": bool(constellations.get("lines", True)),
+        "show_constellation_names": bool(constellations.get("labels", True)),
+        "show_star_names": bool(bright_stars.get("enabled", True)),
+        "show_planet_labels": bool(planets.get("labels", True)),
+        "show_moon": bool(planets.get("show_moon", True)),
+        "show_sun": bool(planets.get("show_sun", False)),
+        "show_coordinates": bool(display.get("show_coordinates", False)),
+        "show_timezone": bool(display.get("show_timezone", False)),
+        "show_cardinals": bool(display.get("show_cardinal_directions", False)),
+    }
+
+
+def _preview_dimensions(
+    paper: Any,
+    width: Any = None,
+    height: Any = None,
+) -> tuple[float, float]:
+    """Return a useful aspect ratio even while a custom value is incomplete."""
+
+    selected = str(paper or "a4").lower()
+    if selected == "custom":
+        custom_width = _safe_float(width)
+        custom_height = _safe_float(height)
+        if custom_width and custom_height and custom_width > 0 and custom_height > 0:
+            return custom_width, custom_height
+        return 500.0, 700.0
+    return _PAPER_DIMENSIONS_MM.get(selected, _PAPER_DIMENSIONS_MM["a4"])
+
+
+def _config_from_form_values(
+    base_config: Mapping[str, Any],
+    values: Mapping[str, Any],
+    location: ResolvedLocation | None = None,
+    *,
+    output_directory: str | os.PathLike[str] | None = None,
+) -> dict[str, Any]:
+    """Build a renderer config from the current form snapshot.
+
+    This is intentionally independent of NiceGUI controls.  Save and
+    Generate both use it, which prevents a stale ``state.config`` from
+    bypassing a changed date, message, print option, or advanced toggle.
+    """
+
+    config = copy.deepcopy(dict(base_config))
+    event_cfg = config.setdefault("event", {})
+    if not isinstance(event_cfg, dict):
+        event_cfg = {}
+        config["event"] = event_cfg
+    place = str(values.get("place") or "").strip()
+    event_cfg.update({
+        "date": str(values.get("date") or "").strip(),
+        "time": str(values.get("time") or "").strip(),
+        "place": place,
+        "display_place": place,
+        "time_precision": "exact",
+    })
+    # Coordinates are only carried by an explicitly confirmed location.
+    for key in ("latitude", "longitude", "timezone", "resolved_coordinates"):
+        event_cfg.pop(key, None)
+    if location is not None:
+        event_cfg.update(location.as_event_fields())
+
+    display_cfg = config.setdefault("display_metadata", {})
+    if not isinstance(display_cfg, dict):
+        display_cfg = {}
+        config["display_metadata"] = display_cfg
+    display_cfg.update({
+        "custom_message": str(values.get("custom_message") or "") or None,
+        "show_coordinates": bool(values.get("show_coordinates", False)),
+        "show_timezone": bool(values.get("show_timezone", False)),
+        "show_cardinal_directions": bool(values.get("show_cardinals", False)),
+    })
+
+    visual_cfg = config.setdefault("visual", {})
+    if not isinstance(visual_cfg, dict):
+        visual_cfg = {}
+        config["visual"] = visual_cfg
+    constellations = visual_cfg.setdefault("constellations", {})
+    if not isinstance(constellations, dict):
+        constellations = {}
+        visual_cfg["constellations"] = constellations
+    constellations.update({
+        "lines": bool(values.get("show_constellation_lines", True)),
+        "labels": bool(values.get("show_constellation_names", True)),
+    })
+    bright_stars = visual_cfg.setdefault("bright_star_labels", {})
+    if not isinstance(bright_stars, dict):
+        bright_stars = {}
+        visual_cfg["bright_star_labels"] = bright_stars
+    bright_stars["enabled"] = bool(values.get("show_star_names", True))
+    planets = visual_cfg.setdefault("planets", {})
+    if not isinstance(planets, dict):
+        planets = {}
+        visual_cfg["planets"] = planets
+    planets.update({
+        "labels": bool(values.get("show_planet_labels", True)),
+        "show_moon": bool(values.get("show_moon", True)),
+        "show_sun": bool(values.get("show_sun", False)),
+    })
+
+    selected_paper = str(values.get("paper_size") or "a4").lower()
+    print_cfg = config.setdefault("print", {})
+    if not isinstance(print_cfg, dict):
+        print_cfg = {}
+        config["print"] = print_cfg
+    print_cfg.update({
+        "paper_size": selected_paper,
+        "orientation": "portrait",
+        "bleed_mm": float(_safe_float(values.get("bleed_mm")) or 0),
+        "crop_marks": bool(values.get("crop_marks", False)),
+        "dpi": int(_safe_float(values.get("dpi")) or 150),
+    })
+    if selected_paper == "custom":
+        print_cfg.update({
+            "width_mm": _safe_float(values.get("width_mm")),
+            "height_mm": _safe_float(values.get("height_mm")),
+        })
+    else:
+        print_cfg.pop("width_mm", None)
+        print_cfg.pop("height_mm", None)
+
+    if output_directory is not None:
+        config["output"] = {"directory": str(output_directory)}
+    return config
+
+
+def _paper_label(paper: str) -> str:
+    return "Custom" if str(paper).lower() == "custom" else str(paper).upper()
+
+
+def _svg_data_uri(path: Path) -> str:
+    encoded = base64.b64encode(path.read_bytes()).decode("ascii")
+    return f"data:image/svg+xml;base64,{encoded}"
+
+
+def _open_output_folder(path: Path) -> None:
+    """Open an output folder only when the user explicitly asks for it."""
+
+    # This is intentionally best-effort and never part of rendering.  The
+    # browser remains the stable default; a local desktop shell may opt in.
+    import subprocess
+    import sys
+
+    if sys.platform == "darwin":
+        subprocess.Popen(["open", str(path)])
+    elif os.name == "nt":
+        os.startfile(str(path))  # type: ignore[attr-defined]
+    else:
+        subprocess.Popen(["xdg-open", str(path)])
+
+
+def create_app(
+    engine: StarMapEngine | None = None,
+    *,
+    page_path: str = "/",
+) -> Any:
+    """Register and return the NiceGUI app without starting a server.
+
+    ``ui.run`` belongs in ``app.py`` so embedding applications can configure
+    the host, port, and native/browser mode themselves.
+    """
+
+    _require_nicegui()
+    selected_engine = engine or StarMapEngine()
+    state = _GUIState(engine=selected_engine)
+
+    # Registering a second page in one interpreter is usually accidental and
+    # causes confusing duplicate routes.  A separate app process is the
+    # supported multi-instance path.
+    global _PAGE_REGISTERED
+    if _PAGE_REGISTERED:
+        return app
+    _PAGE_REGISTERED = True
+
+    @ui.page(page_path)
+    def page() -> None:
+        _build_page(state)
+
+    return app
+
+
+def _build_page(state: _GUIState) -> None:
+    """Build one page instance.  All controls close over the public engine."""
+
+    engine = state.engine
+    ui.add_head_html(
+        """
+        <style>
+          :root { background: #171716; color-scheme: dark; }
+          body { margin: 0; background: #171716; color: #f4f4f2; }
+          .tpsm-shell { min-height: 100vh; background: #171716; }
+          .tpsm-control { flex: 0 0 clamp(280px, 30vw, 420px); background: #20201f; border-right: 1px solid #3b3b38; }
+          .tpsm-preview { background: #171716; }
+          .tpsm-paper { background: #0d0d0d; box-shadow: 0 16px 52px rgba(0,0,0,.32); }
+          .tpsm-kicker { letter-spacing: .16em; font-size: .68rem; color: #9b9b96; }
+          .tpsm-muted { color: #a9a9a3; }
+          .tpsm-status { min-height: 1.5rem; color: #bebeBA; }
+          .q-field--outlined .q-field__control:before { border-color: #555550; }
+          .q-field--outlined:hover .q-field__control:before { border-color: #8f8f88; }
+          .q-card { background: #262624; }
+          .q-dialog__backdrop { background: rgba(0,0,0,.62); }
+          @media (max-width: 900px) {
+            .tpsm-shell > .row { flex-wrap: wrap; }
+            .tpsm-control { flex: 0 0 100%; border-right: 0; border-bottom: 1px solid #3b3b38; }
+            .tpsm-preview { min-height: 70vh; }
+          }
+        </style>
+        """
+    )
+    starter = engine.new_project()
+    event = _event_from_config(starter)
+    display = starter.get("display_metadata") or {}
+    print_cfg = starter.get("print") or {}
+    starter_values = _form_values_from_config(starter, custom_size_fallback=("500", "700"))
+
+    # Local references are defined before callbacks so every callback can
+    # update the corresponding control without reaching into NiceGUI internals.
+    place_input: Any
+    date_input: Any
+    time_input: Any
+    paper_select: Any
+    width_input: Any
+    height_input: Any
+    message_input: Any
+    summary_label: Any
+    candidate_box: Any
+    status_label: Any
+    technical_label: Any
+    preview_html: Any
+    custom_size_box: Any
+    advanced_expansion: Any
+    location_dialog: Any
+    export_dialog: Any
+    project_input: Any
+    save_button: Any
+    export_button: Any
+    generate_button: Any
+    search_button: Any
+    zoom_label: Any
+    export_summary: Any
+    show_constellation_lines: Any
+    show_constellation_names: Any
+    show_star_names: Any
+    show_planet_labels: Any
+    show_moon: Any
+    show_sun: Any
+    show_coordinates: Any
+    show_timezone: Any
+    show_cardinals: Any
+    bleed_input: Any
+    dpi_input: Any
+    crop_marks: Any
+    confirm_name: Any
+    confirm_latitude: Any
+    confirm_longitude: Any
+    confirm_timezone: Any
+
+    def set_status(text: str) -> None:
+        status_label.text = text
+
+    def show_error(error: BaseException) -> None:
+        message, details = _error_message(error)
+        state.technical_details = details
+        technical_label.text = details or "No additional details were provided."
+        set_status(message)
+        ui.notify(message, type="negative", multi_line=True)
+
+    def show_success(text: str) -> None:
+        set_status(text)
+        ui.notify(text, type="positive")
+
+    def set_busy(value: bool, text: str | None = None) -> None:
+        state.busy = value
+        if text:
+            set_status(text)
+        generate_button.enabled = not value
+        search_button.enabled = not value
+        save_button.enabled = not value
+        export_button.enabled = state.preview_is_current and not value
+
+    def _preview_frame_style() -> str:
+        width, height = _preview_dimensions(
+            paper_select.value,
+            width_input.value,
+            height_input.value,
+        )
+        ratio = width / height
+        return (
+            f"aspect-ratio:{ratio:.6f}; width:min(100%, 56vh); max-width:100%; "
+            "max-height:68vh; display:flex; align-items:center; justify-content:center;"
+        )
+
+    def render_pending_preview(message: str = "Generate preview to update this frame.") -> None:
+        """Show the selected paper ratio while no current SVG is available."""
+
+        preview_html.content = (
+            f'<div class="tpsm-paper" style="{_preview_frame_style()}">'
+            f'<div class="text-center tpsm-muted">{html.escape(message)}</div>'
+            "</div>"
+        )
+
+    def mark_dirty(_: Any = None) -> None:
+        """Invalidate all rendered artifacts after an editable form change."""
+
+        if state.suppress_dirty:
+            return
+        state.invalidate_preview()
+        render_pending_preview()
+        export_button.enabled = False
+        if not state.busy:
+            set_status("Changes pending — Generate preview to refresh the SVG and exports.")
+
+    def place_changed(_: Any = None) -> None:
+        """A new place string must never inherit the previous coordinates."""
+
+        value = str(place_input.value or "").strip()
+        confirmed_name = state.location.display_name if state.location is not None else None
+        if value != confirmed_name:
+            state.clear_location()
+            candidate_box.clear()
+            update_summary(None)
+        mark_dirty()
+
+    def current_config() -> dict[str, Any]:
+        """Build a renderer request without inventing personal text/data."""
+
+        # Start from the loaded/last-generated config so unexposed data
+        # settings survive a Save or a subsequent Generate.  Every editable
+        # field is then overwritten from the current controls below.
+        previous_output = (state.config or {}).get("output") if isinstance(state.config, Mapping) else {}
+        previous_output = previous_output if isinstance(previous_output, Mapping) else {}
+        output_directory = state.result.output_dir if state.result else previous_output.get("directory", "./output")
+        values = {
+            "date": date_input.value,
+            "time": time_input.value,
+            "place": place_input.value,
+            "paper_size": paper_select.value,
+            "width_mm": width_input.value,
+            "height_mm": height_input.value,
+            "bleed_mm": bleed_input.value,
+            "dpi": dpi_input.value,
+            "crop_marks": crop_marks.value,
+            "custom_message": message_input.value,
+            "show_constellation_lines": show_constellation_lines.value,
+            "show_constellation_names": show_constellation_names.value,
+            "show_star_names": show_star_names.value,
+            "show_planet_labels": show_planet_labels.value,
+            "show_moon": show_moon.value,
+            "show_sun": show_sun.value,
+            "show_coordinates": show_coordinates.value,
+            "show_timezone": show_timezone.value,
+            "show_cardinals": show_cardinals.value,
+        }
+        base_config = state.config if state.config is not None else engine.new_project()
+        return _config_from_form_values(
+            base_config,
+            values,
+            state.location,
+            output_directory=output_directory,
+        )
+
+    def refresh_custom_size() -> None:
+        custom_size_box.set_visibility(str(paper_select.value or "").lower() == "custom")
+
+    def paper_changed(_: Any = None) -> None:
+        refresh_custom_size()
+        mark_dirty()
+
+    def render_candidates() -> None:
+        candidate_box.clear()
+        if not state.candidates:
+            return
+        with candidate_box:
+            ui.label("Choose a place to continue").classes("tpsm-muted text-caption")
+            for index, candidate in enumerate(state.candidates):
+                with ui.button(
+                    candidate.display_name,
+                    on_click=lambda _, index=index: open_location_dialog(index),
+                ).props("flat no-caps align=left").classes("w-full text-left"):
+                    ui.label(
+                        f"{candidate.latitude:.2f}° · {candidate.longitude:.2f}° · {candidate.timezone or 'timezone to confirm'}"
+                    ).classes("text-caption tpsm-muted")
+
+    def update_summary(location: ResolvedLocation | None) -> None:
+        if location is None:
+            summary_label.text = "No location confirmed yet"
+            return
+        ns = "N" if location.latitude >= 0 else "S"
+        ew = "E" if location.longitude >= 0 else "W"
+        summary_label.text = (
+            f"{location.display_name}\n"
+            f"{abs(location.latitude):.2f}° {ns} · {abs(location.longitude):.2f}° {ew}\n"
+            f"{location.timezone}"
+        )
+
+    def set_confirm_fields(
+        location: LocationCandidate | ResolvedLocation | None,
+        *,
+        query: str | None = None,
+    ) -> None:
+        state.pending_candidate = location
+        state.suppress_dirty = True
+        try:
+            if location is None:
+                confirm_name.value = str(place_input.value or query or "")
+                confirm_latitude.value = ""
+                confirm_longitude.value = ""
+                confirm_timezone.value = ""
+                return
+            confirm_name.value = location.display_name
+            confirm_latitude.value = f"{location.latitude:.6f}"
+            confirm_longitude.value = f"{location.longitude:.6f}"
+            confirm_timezone.value = getattr(location, "timezone", None) or ""
+        finally:
+            state.suppress_dirty = False
+
+    def open_location_dialog(index: int | None = None) -> None:
+        if index is None:
+            set_confirm_fields(state.location, query=str(place_input.value or ""))
+        else:
+            set_confirm_fields(state.candidates[index])
+        location_dialog.open()
+
+    async def search_locations() -> None:
+        query = str(place_input.value or "").strip()
+        if not query:
+            show_error(ValueError("Enter a place name before searching."))
+            return
+        set_busy(True, "Resolving location…")
+        try:
+            state.candidates = await _io_bound(engine.search_locations, query)
+            if not state.candidates:
+                raise StarMapError("No place matched that search. Try a broader name or adjust coordinates manually.")
+            render_candidates()
+            if len(state.candidates) == 1:
+                set_confirm_fields(state.candidates[0])
+                location_dialog.open()
+                set_status("One result found — confirm or adjust its coordinates.")
+            else:
+                set_status(f"{len(state.candidates)} results found — choose one to confirm.")
+                ui.notify("Several places matched. Choose the intended location.", type="info")
+        except BaseException as error:
+            show_error(error)
+        finally:
+            set_busy(False)
+
+    async def confirm_location() -> None:
+        try:
+            lat = _safe_float(confirm_latitude.value)
+            lon = _safe_float(confirm_longitude.value)
+            if lat is None or lon is None:
+                raise ValueError("Enter both latitude and longitude.")
+            resolved = await _io_bound(
+                engine.confirm_location,
+                state.pending_candidate,
+                query=str(place_input.value or "").strip() or None,
+                latitude=lat,
+                longitude=lon,
+                timezone=str(confirm_timezone.value or "").strip() or None,
+                display_name=str(confirm_name.value or place_input.value or "").strip() or None,
+            )
+            state.location = resolved
+            state.suppress_dirty = True
+            try:
+                place_input.value = resolved.display_name
+            finally:
+                state.suppress_dirty = False
+            update_summary(resolved)
+            candidate_box.clear()
+            location_dialog.close()
+            mark_dirty()
+            show_success("Location confirmed.")
+        except BaseException as error:
+            show_error(error)
+
+    async def generate_preview() -> None:
+        set_busy(True, "Preparing event…")
+        try:
+            # Resolve once per confirmed location.  An ambiguous typed place
+            # opens the same confirmation dialog instead of choosing first.
+            if state.location is None:
+                query = str(place_input.value or "").strip()
+                state.candidates = await _io_bound(engine.search_locations, query)
+                if not state.candidates:
+                    raise StarMapError("No place matched that search. Search for a place or adjust coordinates manually.")
+                if len(state.candidates) > 1:
+                    render_candidates()
+                    raise AmbiguousLocationError(query, state.candidates)
+                set_confirm_fields(state.candidates[0])
+                location_dialog.open()
+                set_status("One result found — confirm or adjust its coordinates before generating.")
+                return
+            config = current_config()
+            set_status("Computing sky and rendering SVG preview…")
+            result = await _io_bound(engine.generate_preview, config)
+            if result.svg_path is None:
+                raise StarMapError("The renderer did not produce an SVG preview.")
+            state.config = config
+            state.result = result
+            state.dirty = False
+            state.zoom = 1.0
+            update_zoom()
+            export_button.enabled = True
+            show_success("Ready — SVG preview generated.")
+        except BaseException as error:
+            # The expected ambiguity message is useful but should not expose a
+            # traceback; candidate buttons remain visible in the left rail.
+            show_error(error)
+        finally:
+            set_busy(False)
+
+    def update_zoom() -> None:
+        zoom_label.text = f"{round(state.zoom * 100):d}%"
+        if state.result is None or state.result.svg_path is None:
+            return
+        preview_html.content = (
+            f'<div class="tpsm-paper inline-block" style="{_preview_frame_style()} line-height:0; transform:scale({state.zoom:.3f}); transform-origin:center center;">'
+            f'<img src="{_svg_data_uri(state.result.svg_path)}" alt="Astronomical star map preview" style="display:block; max-width:100%; max-height:68vh; width:auto; height:auto;" />'
+            "</div>"
+        )
+
+    def zoom_to(value: float) -> None:
+        state.zoom = max(0.35, min(2.5, float(value)))
+        update_zoom()
+
+    def fit_preview() -> None:
+        """Fit the SVG inside the frame's width/height-constrained image box."""
+
+        state.zoom = 1.0
+        update_zoom()
+
+    async def export_format(fmt: str) -> None:
+        if not state.preview_is_current or state.config is None:
+            show_error(StarMapError("Generate a fresh preview before exporting."))
+            return
+        try:
+            set_busy(True, f"Exporting {fmt.upper()}…")
+            result = await _io_bound(engine.export, state.config, formats=[fmt])
+            path = result.files.get(fmt)
+            if path is None:
+                raise StarMapError(f"The {fmt.upper()} export was not created.")
+            # NiceGUI streams an explicit local path to the browser.
+            ui.download(str(path))
+            show_success(f"{fmt.upper()} export ready.")
+        except BaseException as error:
+            show_error(error)
+        finally:
+            set_busy(False)
+
+    def open_exports() -> None:
+        if not state.preview_is_current or state.config is None:
+            show_error(StarMapError("Generate a fresh preview before exporting."))
+            return
+        config = state.config or {}
+        print_config = config.get("print") if isinstance(config, Mapping) else {}
+        print_config = print_config if isinstance(print_config, Mapping) else {}
+        selected_paper = str(print_config.get("paper_size") or "a4").lower()
+        if selected_paper == "custom":
+            width = _safe_float(print_config.get("width_mm"))
+            height = _safe_float(print_config.get("height_mm"))
+        else:
+            width, height = _PAPER_DIMENSIONS_MM.get(selected_paper, _PAPER_DIMENSIONS_MM["a4"])
+        bleed = _safe_float(print_config.get("bleed_mm")) or 0
+        if width is None or height is None:
+            export_summary.text = "Print dimensions are pending validation."
+        else:
+            export_summary.text = f"Finished size: {width:g} × {height:g} mm · Bleed: {bleed:g} mm · Vector PDF"
+        export_dialog.open()
+
+    async def save_project() -> None:
+        try:
+            # Save always reflects the controls currently on screen.  It must
+            # not silently persist a previous render after the form is dirty.
+            config = current_config()
+            path = Path(str(project_input.value or "my-star-map.starmap").strip()).expanduser()
+            state.project_path = await _io_bound(engine.save_project, config, path)
+            project_input.value = str(state.project_path)
+            state.config = config
+            show_success(f"Saved {state.project_path.name}.")
+        except BaseException as error:
+            show_error(error)
+
+    async def open_project() -> None:
+        try:
+            path = Path(str(project_input.value or "").strip()).expanduser()
+            config = await _io_bound(engine.load_project, path)
+            values = _form_values_from_config(config)
+            state.suppress_dirty = True
+            try:
+                date_input.value = values["date"]
+                time_input.value = values["time"]
+                place_input.value = values["place"]
+                paper_select.value = values["paper_size"]
+                width_input.value = values["width_mm"]
+                height_input.value = values["height_mm"]
+                bleed_input.value = values["bleed_mm"]
+                dpi_input.value = values["dpi"]
+                crop_marks.value = values["crop_marks"]
+                message_input.value = values["custom_message"]
+                show_constellation_lines.value = values["show_constellation_lines"]
+                show_constellation_names.value = values["show_constellation_names"]
+                show_star_names.value = values["show_star_names"]
+                show_planet_labels.value = values["show_planet_labels"]
+                show_moon.value = values["show_moon"]
+                show_sun.value = values["show_sun"]
+                show_coordinates.value = values["show_coordinates"]
+                show_timezone.value = values["show_timezone"]
+                show_cardinals.value = values["show_cardinals"]
+            finally:
+                state.suppress_dirty = False
+            refresh_custom_size()
+
+            # Opening a project always discards the previous preview/location
+            # first, so a file without coordinates cannot inherit old state.
+            state.config = config
+            state.project_path = path
+            state.clear_location()
+            state.result = None
+            state.dirty = False
+            state.technical_details = ""
+            technical_label.text = ""
+            candidate_box.clear()
+            state.zoom = 1.0
+            zoom_label.text = "100%"
+            cfg_event = _event_from_config(config)
+            if cfg_event.get("latitude") is not None and cfg_event.get("longitude") is not None and cfg_event.get("timezone"):
+                try:
+                    state.location = await _io_bound(
+                        engine.resolve_location,
+                        cfg_event,
+                        display_name=cfg_event.get("display_place") or cfg_event.get("place"),
+                    )
+                except BaseException:
+                    # Keep the opened values visible; the user can correct
+                    # invalid coordinates/timezone in Confirm / Adjust.
+                    state.location = None
+            update_summary(state.location)
+            render_pending_preview("Project opened — Generate preview when ready.")
+            export_button.enabled = False
+            show_success(f"Opened {path.name}.")
+        except BaseException as error:
+            show_error(error)
+
+    def new_project() -> None:
+        state.suppress_dirty = True
+        try:
+            date_input.value = starter_values["date"] or "2026-01-01"
+            time_input.value = starter_values["time"] or "22:00"
+            place_input.value = starter_values["place"] or "Greenwich, London"
+            paper_select.value = starter_values["paper_size"]
+            width_input.value = starter_values["width_mm"]
+            height_input.value = starter_values["height_mm"]
+            bleed_input.value = starter_values["bleed_mm"]
+            dpi_input.value = starter_values["dpi"]
+            crop_marks.value = starter_values["crop_marks"]
+            message_input.value = starter_values["custom_message"]
+            show_constellation_lines.value = starter_values["show_constellation_lines"]
+            show_constellation_names.value = starter_values["show_constellation_names"]
+            show_star_names.value = starter_values["show_star_names"]
+            show_planet_labels.value = starter_values["show_planet_labels"]
+            show_moon.value = starter_values["show_moon"]
+            show_sun.value = starter_values["show_sun"]
+            show_coordinates.value = starter_values["show_coordinates"]
+            show_timezone.value = starter_values["show_timezone"]
+            show_cardinals.value = starter_values["show_cardinals"]
+            project_input.value = "my-star-map.starmap"
+        finally:
+            state.suppress_dirty = False
+        refresh_custom_size()
+        state.config = None
+        state.clear_location()
+        state.result = None
+        state.dirty = False
+        state.project_path = None
+        state.technical_details = ""
+        technical_label.text = ""
+        state.zoom = 1.0
+        zoom_label.text = "100%"
+        candidate_box.clear()
+        update_summary(None)
+        render_pending_preview("Your SVG preview will appear here.")
+        export_button.enabled = False
+        advanced_expansion.value = False
+        set_status("New project")
+
+    # Main page layout -----------------------------------------------------
+    with ui.column().classes("tpsm-shell w-full gap-0"):
+        with ui.row().classes("w-full items-center justify-between px-8 py-5 border-b").style("border-color:#3b3b38"):
+            with ui.column().classes("gap-0"):
+                ui.label("TIME & PLACE STAR MAP").classes("text-subtitle1 text-weight-medium")
+                ui.label("A quiet, print-first reconstruction of a real sky").classes("tpsm-kicker")
+            with ui.row().classes("items-center gap-2"):
+                ui.button("New", on_click=new_project).props("flat no-caps")
+                ui.button("Open", on_click=open_project).props("flat no-caps")
+                save_button = ui.button("Save", on_click=save_project).props("flat no-caps")
+                export_button = ui.button("Export", on_click=open_exports).props("unelevated no-caps").classes("bg-grey-2 text-black")
+                export_button.enabled = False
+
+        with ui.row().classes("w-full items-stretch no-wrap"):
+            with ui.column().classes("tpsm-control p-7 gap-5"):
+                ui.label("MOMENT").classes("tpsm-kicker")
+                date_input = ui.input("Date", value=starter_values["date"] or "2026-01-01", on_change=mark_dirty).props("outlined dense type=date")
+                time_input = ui.input("Time", value=starter_values["time"] or "22:00", on_change=mark_dirty).props("outlined dense type=time")
+
+                with ui.row().classes("items-end w-full no-wrap gap-2"):
+                    place_input = ui.input("Place", value=starter_values["place"] or "Greenwich, London", on_change=place_changed).props("outlined dense").classes("grow")
+                    search_button = ui.button("Search", on_click=search_locations).props("outline no-caps")
+                summary_label = ui.label("No location confirmed yet").classes("tpsm-muted text-caption whitespace-pre-line")
+                candidate_box = ui.column().classes("w-full gap-1")
+                ui.button("Confirm / Adjust location", on_click=lambda: open_location_dialog()).props("flat no-caps align=left")
+
+                ui.label("PRINT").classes("tpsm-kicker q-mt-md")
+                paper_select = ui.select(
+                    {"a4": "A4", "a3": "A3", "a2": "A2", "a1": "A1", "custom": "Custom"},
+                    value=starter_values["paper_size"],
+                    label="Print size",
+                    on_change=paper_changed,
+                ).props("outlined dense")
+                custom_size_box = ui.column().classes("w-full gap-2")
+                with custom_size_box:
+                    with ui.row().classes("w-full no-wrap gap-2"):
+                        width_input = ui.input("Width (mm)", value=starter_values["width_mm"], on_change=mark_dirty).props("outlined dense type=number min=100")
+                        height_input = ui.input("Height (mm)", value=starter_values["height_mm"], on_change=mark_dirty).props("outlined dense type=number min=100")
+                refresh_custom_size()
+
+                ui.label("MESSAGE").classes("tpsm-kicker q-mt-md")
+                message_input = ui.textarea("Message (optional)", value=starter_values["custom_message"], on_change=mark_dirty).props("outlined autogrow maxlength=500")
+                ui.label("Your words are kept as written; an empty field creates no message block.").classes("tpsm-muted text-caption")
+
+                advanced_expansion = ui.expansion("Customize / Advanced", value=False).classes("w-full")
+                with advanced_expansion:
+                    ui.label("SKY").classes("tpsm-kicker")
+                    show_constellation_lines = ui.checkbox("Constellation lines", value=starter_values["show_constellation_lines"], on_change=mark_dirty)
+                    show_constellation_names = ui.checkbox("Constellation names", value=starter_values["show_constellation_names"], on_change=mark_dirty)
+                    show_star_names = ui.checkbox("Bright star names", value=starter_values["show_star_names"], on_change=mark_dirty)
+                    show_planet_labels = ui.checkbox("Planet labels", value=starter_values["show_planet_labels"], on_change=mark_dirty)
+                    show_moon = ui.checkbox("Moon", value=starter_values["show_moon"], on_change=mark_dirty)
+                    show_sun = ui.checkbox("Sun", value=starter_values["show_sun"], on_change=mark_dirty)
+                    ui.label("DETAILS").classes("tpsm-kicker q-mt-sm")
+                    show_coordinates = ui.checkbox("Coordinates", value=starter_values["show_coordinates"], on_change=mark_dirty)
+                    show_timezone = ui.checkbox("Timezone", value=starter_values["show_timezone"], on_change=mark_dirty)
+                    show_cardinals = ui.checkbox("Cardinal directions", value=starter_values["show_cardinals"], on_change=mark_dirty)
+                    ui.label("PRINT").classes("tpsm-kicker q-mt-sm")
+                    with ui.row().classes("w-full no-wrap gap-2"):
+                        bleed_input = ui.input("Bleed (mm)", value=starter_values["bleed_mm"], on_change=mark_dirty).props("outlined dense type=number min=0 step=0.5").classes("grow")
+                        dpi_input = ui.input("DPI", value=starter_values["dpi"], on_change=mark_dirty).props("outlined dense type=number min=72").classes("grow")
+                    crop_marks = ui.checkbox("Crop marks", value=starter_values["crop_marks"], on_change=mark_dirty)
+
+                with ui.row().classes("w-full items-center gap-2"):
+                    generate_button = ui.button("Generate preview", on_click=generate_preview).props("unelevated no-caps").classes("bg-grey-2 text-black grow")
+                ui.label("No personal text, astronomical position, or place is invented by this app.").classes("tpsm-muted text-caption")
+
+                ui.label("PROJECT FILE").classes("tpsm-kicker q-mt-md")
+                project_input = ui.input(".starmap path", value="my-star-map.starmap").props("outlined dense")
+                with ui.expansion("Technical details", value=False).classes("w-full"):
+                    technical_label = ui.label("").classes("text-caption whitespace-pre-wrap")
+
+            with ui.column().classes("tpsm-preview grow p-8 gap-3"):
+                with ui.row().classes("items-center justify-between"):
+                    ui.label("SVG PREVIEW").classes("tpsm-kicker")
+                    with ui.row().classes("items-center gap-1"):
+                        ui.button("−", on_click=lambda: zoom_to(state.zoom - 0.1)).props("flat dense")
+                        zoom_label = ui.label("100%").classes("tpsm-muted text-caption")
+                        ui.button("+", on_click=lambda: zoom_to(state.zoom + 0.1)).props("flat dense")
+                        ui.button("Fit", on_click=fit_preview).props("flat no-caps dense")
+                        ui.button("100%", on_click=lambda: zoom_to(1.0)).props("flat no-caps dense")
+                with ui.element("div").classes("w-full grow flex items-center justify-center overflow-auto").style("min-height:68vh; background:#1d1d1b; border:1px solid #353532"):
+                    preview_html = ui.html(
+                        "",
+                        sanitize=False,
+                    ).classes("max-w-full")
+                    render_pending_preview("Your SVG preview will appear here.")
+                with ui.row().classes("items-center justify-between w-full"):
+                    status_label = ui.label("Ready").classes("tpsm-status text-caption")
+                    ui.label("SVG master · PDF print · PNG digital copy").classes("tpsm-muted text-caption")
+
+    # Confirmation dialog --------------------------------------------------
+    with ui.dialog() as location_dialog:
+        with ui.card().classes("w-full max-w-xl p-6"):
+            ui.label("CONFIRM LOCATION").classes("tpsm-kicker")
+            ui.label("Choose a candidate, then confirm its coordinates and timezone.").classes("tpsm-muted text-caption")
+            # A dependency-free map slot keeps manual calibration reliable in
+            # browser mode.  A map provider can be added later without
+            # changing the public engine contract.
+            ui.html(
+                '<div style="height:120px;border:1px solid #4a4a45;background:#1d1d1b;display:flex;align-items:center;justify-content:center;color:#9b9b96;font-size:.78rem">Map preview · marker calibration remains available below</div>',
+                sanitize=False,
+            ).classes("w-full q-my-sm")
+            confirm_name = ui.input("Place name", on_change=mark_dirty).props("outlined dense")
+            with ui.row().classes("w-full no-wrap gap-2"):
+                confirm_latitude = ui.input("Latitude", on_change=mark_dirty).props("outlined dense type=number step=any").classes("grow")
+                confirm_longitude = ui.input("Longitude", on_change=mark_dirty).props("outlined dense type=number step=any").classes("grow")
+            confirm_timezone = ui.input("IANA timezone (e.g. Europe/London)", on_change=mark_dirty).props("outlined dense")
+            with ui.row().classes("justify-end w-full gap-2 q-mt-md"):
+                ui.button("Cancel", on_click=location_dialog.close).props("flat no-caps")
+                ui.button("Confirm", on_click=confirm_location).props("unelevated no-caps").classes("bg-grey-2 text-black")
+
+    # Export dialog --------------------------------------------------------
+    with ui.dialog() as export_dialog:
+        with ui.card().classes("w-full max-w-md p-6"):
+            ui.label("EXPORT").classes("tpsm-kicker")
+            export_summary = ui.label("PDF is the default print master.").classes("tpsm-muted text-caption")
+            with ui.column().classes("w-full gap-2 q-mt-md"):
+                with ui.row().classes("items-center justify-between w-full"):
+                    ui.label("PRINT PDF").classes("text-weight-medium")
+                    ui.button("Export PDF", on_click=lambda: export_format("pdf")).props("unelevated no-caps").classes("bg-grey-2 text-black")
+                with ui.row().classes("items-center justify-between w-full"):
+                    ui.label("SVG MASTER").classes("text-weight-medium")
+                    ui.button("Export SVG", on_click=lambda: export_format("svg")).props("outline no-caps")
+                with ui.row().classes("items-center justify-between w-full"):
+                    ui.label("PNG").classes("text-weight-medium")
+                    ui.button("Export PNG", on_click=lambda: export_format("png")).props("outline no-caps")
+            with ui.row().classes("justify-end w-full q-mt-md"):
+                ui.button("Open output folder", on_click=lambda: _open_output_folder(state.result.output_dir) if state.result else None).props("flat no-caps")
+                ui.button("Close", on_click=export_dialog.close).props("flat no-caps")
+
+
+__all__ = ["APP_TITLE", "NICEGUI_AVAILABLE", "create_app"]

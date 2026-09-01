@@ -1,0 +1,3 @@
+# Optional local browser GUI layer. Core/CLI users only need requirements.txt.
+-r requirements.txt
+nicegui==3.16.0
