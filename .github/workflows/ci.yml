@@ -38,6 +38,6 @@ jobs:
           python-version: "3.12"
           cache: pip
       - name: Install GUI dependencies
-        run: python -m pip install -r requirements-gui.txt
+        run: python -m pip install -r requirements-gui.txt -r requirements-dev.txt
       - name: Build NiceGUI application without starting a server
         run: python -m pytest -q tests/test_gui_smoke.py
