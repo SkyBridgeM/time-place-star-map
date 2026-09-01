@@ -5,7 +5,7 @@ description: Reconstruct the astronomically grounded visible sky for a user-spec
 
 # Time & Place Star Map
 
-Renderer/schema release: `1.3.0`.
+Application release: `1.3.1` · renderer/schema release: `1.3.0`.
 
 Create a scientifically grounded, print-ready commemorative star map for a **specific date, local time, and place**.
 
@@ -123,13 +123,30 @@ Validate the skill package:
 
 ## Local GUI
 
-The v1.3 browser-first GUI is the normal entry point for people who do not
-need Codex. Install the optional GUI layer and launch it with:
+The v1.3.1 browser-first GUI is the normal entry point for people who do not
+need Codex. On Windows or macOS, run the platform Setup launcher once and the
+Start launcher thereafter; Linux users can run `./setup-star-map.sh` once and
+then `./start-star-map.sh`. Manual development launch remains:
 
 ```bash
 python -m pip install -r requirements-gui.txt
-python app.py
+python launch.py
 ```
+
+The launcher checks Python and GUI dependencies without installing them. A
+new GUI project starts with empty date, local-time, and place fields. Search
+and confirm a place before Generate; missing required values receive friendly
+prompts and do not trigger geocoding or rendering. Generate writes SVG, PDF,
+and PNG once into a page-local temporary workspace. Export downloads those
+fresh artifacts directly; it never calls `StarMapEngine.export()` or rerenders.
+Open and Save use dialogs, and page/session state (including location,
+candidate list, project path, preview, dirty flag, zoom, and workspace) is
+isolated per browser client. The canonical project config does not persist the
+temporary output path.
+
+The app binds to `127.0.0.1` by default and is intended for local use. A
+non-loopback host requires the explicit `--allow-remote` flag on a trusted
+network. `python app.py --native` remains an optional NiceGUI native window.
 
 The GUI uses the public `time_place_star_map.engine.StarMapEngine` API. It
 searches a place only after an explicit action, presents ambiguous candidates,

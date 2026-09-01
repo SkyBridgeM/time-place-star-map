@@ -44,7 +44,7 @@ from .models import (
 
 SUPPORTED_EXPORT_FORMATS = ("pdf", "svg", "png")
 PROJECT_FORMAT = "time-place-star-map"
-PROJECT_VERSION = "1.3.0"
+PROJECT_VERSION = "1.3.1"
 
 
 def _copy_mapping(value: Mapping[str, Any]) -> dict[str, Any]:
@@ -95,7 +95,7 @@ class StarMapEngine:
         *,
         cache_directory: str | os.PathLike[str] | None = None,
         output_directory: str | os.PathLike[str] | None = None,
-        geocoder_user_agent: str = "time-place-star-map/1.3 (+local GUI)",
+        geocoder_user_agent: str = "time-place-star-map/1.3.1 (+local GUI)",
         geocoder_timeout: int = 15,
         geocoder: Any | None = None,
     ) -> None:

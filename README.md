@@ -1,15 +1,64 @@
 # Time & Place Star Map
 
-Renderer/schema release: `1.3.0`.
+Application release: `1.3.1` · renderer/schema release: `1.3.0`.
 
 A local browser GUI and reusable Codex skill for creating an astronomically grounded, museum-style star map for a specific **date, local time, and place**.
 
 It is designed for physical printing and framing, not for AI-generated “space art.”
 
 Enter a date, time, and place, confirm the coordinates, and get a scientifically
-computed, print-ready museum-style sky. The GUI is the ordinary v1.3 entry
+computed, print-ready museum-style sky. The GUI is the ordinary v1.3.1 entry
 point; the CLI and Codex Skill remain available for repeatable or advanced
 workflows.
+
+## GUI Quick Start
+
+The normal workflow is:
+
+```text
+Setup once → Start Star Map → Choose moment → Generate → Export PDF
+```
+
+### Windows
+
+First time, double-click `Setup Star Map.bat`. Later, double-click `Start Star
+Map.bat`.
+
+### macOS
+
+First time, double-click `Setup Star Map.command`. Later, double-click `Start
+Star Map.command`. If macOS does not preserve executable permissions after
+copying the repository, run:
+
+```bash
+chmod +x "Setup Star Map.command" "Start Star Map.command"
+```
+
+### Linux
+
+Run `./setup-star-map.sh` once, then `./start-star-map.sh` whenever you want to
+open the GUI. The scripts use paths relative to the repository and keep the
+virtual environment local to it.
+
+The stable browser mode opens the local address shown in the terminal;
+`python app.py --native` remains an optional NiceGUI native window when
+available. A new project starts with empty date, time, and place fields. Search
+and confirm a place, then Generate preview before exporting.
+
+The GUI keeps only essential inputs on the home page: date, time, place, print
+size, optional custom message, and Generate/Export. Advanced visibility and
+print switches are folded away. Open and Save use dialogs, so project paths do
+not permanently occupy the main page. Preview exports download the files from
+the latest fresh render; editing any field makes Export unavailable until a
+new Generate.
+After any edit, the previous preview is marked stale and Export stays disabled
+until Generate preview runs again; Save always records the current form values.
+
+Place-name resolution is explicit rather than per-keystroke. A search can
+return several candidates (for example, multiple places named Cambridge),
+which must be confirmed. The location dialog provides a dependency-free manual
+calibration path for latitude, longitude, and IANA timezone; this remains
+reliable when an interactive map provider is unavailable.
 
 ![Example star map](docs/images/star-map-example.png)
 
@@ -30,35 +79,15 @@ workflows.
 - `tests/test_core.py` — projection, time, typography, layout, config, collision and sanity tests
 - `time_place_star_map/` — GUI-independent Engine API, models, errors, and NiceGUI page
 - `app.py` — browser-first local GUI launcher
+- `launch.py` — dependency/version check and friendly GUI launcher
 - `requirements-gui.txt` — optional NiceGUI dependency layer
+- `Setup Star Map.bat` / `Start Star Map.bat` — Windows one-click setup/start
+- `Setup Star Map.command` / `Start Star Map.command` — macOS one-click setup/start
+- `setup-star-map.sh` / `start-star-map.sh` — Linux setup/start scripts
 
 Large external astronomy datasets are deliberately not bundled. They are downloaded into a cache on first real render.
 
 See `RUN_WITH_CODEX.md` for a copy-paste handoff prompt.
-
-## GUI Quick Start
-
-```bash
-python -m venv .venv
-# macOS/Linux: source .venv/bin/activate
-# Windows:     .venv\\Scripts\\activate
-python -m pip install -r requirements-gui.txt
-python app.py
-```
-
-Open the local address shown in the terminal. Browser mode is the stable
-default; `python app.py --native` is an optional NiceGUI native window when
-available. The GUI keeps only essential inputs on the home page: date, time,
-place, print size, optional custom message, and Generate/Export. Advanced
-visibility and print switches are folded away.
-After any edit, the previous preview is marked stale and Export stays disabled
-until Generate preview runs again; Save always records the current form values.
-
-Place-name resolution is explicit rather than per-keystroke. A search can
-return several candidates (for example, multiple places named Cambridge),
-which must be confirmed. The location dialog provides a dependency-free manual
-calibration path for latitude, longitude, and IANA timezone; this remains
-reliable when an interactive map provider is unavailable.
 
 ## Fastest way to hand this to Codex
 
@@ -70,6 +99,8 @@ Codex should follow the skill and do the setup itself.
 
 ## Manual setup
 
+For development or a manual environment, the following remains supported:
+
 ```bash
 cd time-place-star-map
 bash scripts/bootstrap.sh
@@ -80,6 +111,10 @@ python scripts/render_star_map.py --config examples/example-config.yaml
 python -m pip install -r requirements-dev.txt
 python -m pytest -q tests
 ```
+
+The direct developer entry point is `python app.py`. The launcher does not
+install packages automatically; if dependencies are missing it prints a short
+message directing you to the Setup script or `requirements-gui.txt`.
 
 ## What it is
 
@@ -161,12 +196,17 @@ Only explicit place searches may send the entered place string to Nominatim;
 direct coordinates and timezone skip that request. Astronomy data downloads go
 to the local cache and use their upstream public URLs.
 
+This application is designed for local use and should not be exposed directly
+to the public Internet. It binds to `127.0.0.1` by default. A non-loopback
+host such as `0.0.0.0` is refused unless `--allow-remote` is supplied
+explicitly on a trusted network.
+
 ## Testing
 
 ```bash
 python scripts/validate_skill.py .
 python -m pytest -q tests
-python -m compileall -q time_place_star_map app.py scripts
+python -m compileall -q time_place_star_map app.py launch.py scripts
 ```
 
 CI runs validation, offline/core tests, and import/application-construction

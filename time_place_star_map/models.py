@@ -181,7 +181,7 @@ class ProjectDocument:
 
     config: Mapping[str, Any]
     format: str = "time-place-star-map"
-    version: str = "1.3.0"
+    version: str = "1.3.1"
     schema_version: str = "1.3.0"
 
     def as_dict(self) -> dict[str, Any]:

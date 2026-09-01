@@ -9,7 +9,7 @@ jobs:
     runs-on: ubuntu-latest
     strategy:
       matrix:
-        python-version: ["3.12", "3.13"]
+        python-version: ["3.12", "3.13", "3.14"]
 
     steps:
       - uses: actions/checkout@v4
@@ -23,7 +23,7 @@ jobs:
       - name: Validate Skill package
         run: python scripts/validate_skill.py .
       - name: Import and syntax smoke checks
-        run: python -m compileall -q time_place_star_map app.py scripts
+        run: python -m compileall -q time_place_star_map app.py launch.py scripts
       - name: Core and Engine tests
         run: python -m pytest -q tests
 

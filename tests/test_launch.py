@@ -1,0 +1,82 @@
+from __future__ import annotations
+
+import sys
+import types
+from pathlib import Path
+
+
+def test_launch_reports_old_python() -> None:
+    from launch import python_version_error
+
+    assert python_version_error((3, 11))
+    assert python_version_error((3, 12)) is None
+
+
+def test_launch_dependency_check_is_display_oriented(monkeypatch) -> None:
+    import launch
+
+    def fake_find_spec(name: str):
+        return None if name == "nicegui" else object()
+
+    monkeypatch.setattr(launch.importlib.util, "find_spec", fake_find_spec)
+    assert launch.missing_dependencies() == ["NiceGUI"]
+
+
+def test_platform_launchers_are_relative_and_present() -> None:
+    root = Path(__file__).parents[1]
+    launchers = (
+        "Setup Star Map.bat",
+        "Start Star Map.bat",
+        "Setup Star Map.command",
+        "Start Star Map.command",
+        "setup-star-map.sh",
+        "start-star-map.sh",
+    )
+    for name in launchers:
+        path = root / name
+        assert path.exists()
+        text = path.read_text(encoding="utf-8")
+        assert "yudi" not in text
+        assert "/Users/" not in text
+        assert "/home/" not in text
+    assert (root / "launch.py").exists()
+
+
+def test_remote_host_guard_classifies_loopback_only() -> None:
+    from app import is_loopback_host
+
+    assert is_loopback_host("127.0.0.1")
+    assert is_loopback_host("::1")
+    assert is_loopback_host("localhost")
+    assert not is_loopback_host("0.0.0.0")
+    assert not is_loopback_host("192.168.1.20")
+
+
+def test_application_version_moves_without_changing_renderer_schema() -> None:
+    from scripts import render_star_map as renderer
+    from time_place_star_map import __version__
+    from time_place_star_map.engine import PROJECT_VERSION
+    from time_place_star_map.models import ProjectDocument
+
+    assert __version__ == "1.3.1"
+    assert PROJECT_VERSION == "1.3.1"
+    assert ProjectDocument(config={}).version == "1.3.1"
+    assert ProjectDocument(config={}).schema_version == "1.3.0"
+    assert renderer.RENDERER_VERSION == "1.3.0"
+    assert renderer.SCHEMA_VERSION == "1.3.0"
+
+
+def test_launcher_handles_ctrl_c_without_traceback(monkeypatch, capsys) -> None:
+    import launch
+
+    fake_app = types.ModuleType("app")
+
+    def stop_server(_argv=None):
+        raise KeyboardInterrupt
+
+    fake_app.main = stop_server
+    monkeypatch.setattr(launch, "check_environment", lambda: [])
+    monkeypatch.setitem(sys.modules, "app", fake_app)
+
+    assert launch.main([]) == 0
+    assert capsys.readouterr().out == ""

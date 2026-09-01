@@ -128,6 +128,67 @@ def test_place_invalidation_clears_confirmed_location_and_candidates() -> None:
     assert state.candidates == []
 
 
+def test_gui_state_has_an_isolated_workspace_and_explicit_cleanup() -> None:
+    from time_place_star_map.engine import StarMapEngine
+    from time_place_star_map.gui import _GUIState
+
+    first = _GUIState(engine=StarMapEngine())
+    second = _GUIState(engine=StarMapEngine())
+    try:
+        assert first.render_directory != second.render_directory
+        first_path = first.render_directory
+        second_path = second.render_directory
+        assert first_path.is_dir()
+        assert second_path.is_dir()
+        first.cleanup()
+        assert not first_path.exists()
+        assert second_path.is_dir()
+        # Cleanup is safe when NiceGUI calls it more than once during teardown.
+        first.cleanup()
+    finally:
+        second.cleanup()
+
+
+def test_generate_validation_is_ordered_and_does_not_resolve_without_inputs() -> None:
+    from time_place_star_map.gui import _missing_gui_inputs
+
+    assert _missing_gui_inputs("", "", "", None) == [
+        "Choose a date",
+        "Choose a local time",
+        "Enter and confirm a place",
+    ]
+    assert _missing_gui_inputs("2031-07-08", "06:07", "Greenwich", None) == [
+        "Enter and confirm a place",
+    ]
+
+
+def test_preview_export_reuses_existing_artifact_and_reports_missing_file(tmp_path: Path) -> None:
+    from time_place_star_map.gui import _preview_artifact
+    from time_place_star_map.models import RenderResult
+
+    pdf = tmp_path / "star-map-print.pdf"
+    svg = tmp_path / "star-map.svg"
+    png = tmp_path / "star-map-preview.png"
+    for path in (pdf, svg, png):
+        path.write_bytes(b"fixture")
+    result = RenderResult(tmp_path, {"pdf": pdf, "svg": svg, "png": png})
+    assert _preview_artifact(result, "pdf") == pdf
+    assert _preview_artifact(result, ".svg") == svg
+    assert _preview_artifact(result, "png") == png
+    png.unlink()
+    with pytest.raises(Exception, match="missing.*Generate"):
+        _preview_artifact(result, "png")
+
+
+def test_gui_canonical_config_does_not_persist_render_output(tmp_path: Path) -> None:
+    from time_place_star_map.gui import _canonical_gui_config
+
+    config = {"event": {"place": "Greenwich"}, "output": {"directory": str(tmp_path)}}
+    canonical = _canonical_gui_config(config)
+    assert "output" not in canonical
+    assert config["output"]["directory"] == str(tmp_path)
+
+
 @pytest.mark.skipif(
     not importlib.util.find_spec("nicegui"),
     reason="NiceGUI is an optional dependency for the core test environment",

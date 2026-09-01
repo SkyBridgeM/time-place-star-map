@@ -12,6 +12,7 @@ import base64
 import copy
 import html
 import os
+import tempfile
 import traceback
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -19,7 +20,6 @@ from typing import Any, Callable, Mapping
 
 from .engine import SUPPORTED_EXPORT_FORMATS, StarMapEngine
 from .errors import (
-    AmbiguousLocationError,
     GUIUnavailableError,
     StarMapError,
 )
@@ -60,6 +60,27 @@ class _GUIState:
     technical_details: str = ""
     dirty: bool = False
     suppress_dirty: bool = False
+    # Every browser client receives its own workspace. Rendered artifacts are
+    # intentionally ephemeral until the user explicitly downloads them;
+    # project files never need to know this implementation detail.
+    render_workspace: Any = field(
+        default_factory=lambda: tempfile.TemporaryDirectory(prefix="time-place-star-map-")
+    )
+
+    @property
+    def render_directory(self) -> Path:
+        """Return this page's isolated directory for preview artifacts."""
+
+        if self.render_workspace is None:
+            raise RuntimeError("The page render workspace has already been cleaned up.")
+        return Path(self.render_workspace.name)
+
+    def cleanup(self, *_: Any) -> None:
+        """Remove this page's temporary render workspace exactly once."""
+
+        workspace, self.render_workspace = self.render_workspace, None
+        if workspace is not None:
+            workspace.cleanup()
 
     def invalidate_preview(self) -> None:
         """Mark the rendered result stale after any form edit."""
@@ -103,6 +124,59 @@ def _error_message(error: BaseException) -> tuple[str, str]:
     if isinstance(error, ValueError):
         return str(error) or "Please check the highlighted values.", ""
     return "Something went wrong. See technical details for the original error.", traceback.format_exc()
+
+
+def _missing_gui_inputs(
+    date: Any,
+    time: Any,
+    place: Any,
+    location: ResolvedLocation | None,
+) -> list[str]:
+    """Return friendly, ordered validation messages for the Generate action.
+
+    The GUI deliberately validates before geocoding or rendering. A typed
+    place is not sufficient: it must have been confirmed so that coordinates
+    and timezone are explicit and reproducible.
+    """
+
+    missing: list[str] = []
+    if not str(date or "").strip():
+        missing.append("Choose a date")
+    if not str(time or "").strip():
+        missing.append("Choose a local time")
+    if not str(place or "").strip() or location is None:
+        missing.append("Enter and confirm a place")
+    return missing
+
+
+def _canonical_gui_config(config: Mapping[str, Any]) -> dict[str, Any]:
+    """Copy a config while keeping page-managed output paths out of it.
+
+    Preview files live in a per-page temporary directory supplied separately
+    to :meth:`StarMapEngine.generate_preview`. Persisting that path would make
+    a .starmap file point at a deleted workspace, so GUI state and saves carry
+    no ``output`` section. CLI/Engine callers retain their existing behavior.
+    """
+
+    result = copy.deepcopy(dict(config))
+    result.pop("output", None)
+    return result
+
+
+def _preview_artifact(result: RenderResult | None, fmt: str) -> Path:
+    """Validate and return an already-rendered artifact for direct download."""
+
+    normalized = str(fmt or "").lower().lstrip(".")
+    if normalized not in SUPPORTED_EXPORT_FORMATS:
+        raise StarMapError(f"Unsupported export format “{normalized}”. Choose PDF, SVG, or PNG.")
+    if result is None:
+        raise StarMapError("Generate a fresh preview before exporting.")
+    path = result.files.get(normalized)
+    if path is None or not path.is_file():
+        raise StarMapError(
+            f"The {normalized.upper()} preview file is missing. Generate a fresh preview again."
+        )
+    return path
 
 
 def _event_from_config(config: Mapping[str, Any] | None) -> Mapping[str, Any]:
@@ -325,7 +399,6 @@ def create_app(
 
     _require_nicegui()
     selected_engine = engine or StarMapEngine()
-    state = _GUIState(engine=selected_engine)
 
     # Registering a second page in one interpreter is usually accidental and
     # causes confusing duplicate routes.  A separate app process is the
@@ -336,7 +409,12 @@ def create_app(
     _PAGE_REGISTERED = True
 
     @ui.page(page_path)
-    def page() -> None:
+    def page(client: Any) -> None:
+        # NiceGUI invokes a page builder once per browser client. Keeping the
+        # state allocation here prevents tabs/sessions from sharing form
+        # values, confirmed locations, previews, or dirty flags.
+        state = _GUIState(engine=selected_engine)
+        client.on_delete(state.cleanup)
         _build_page(state)
 
     return app
@@ -371,10 +449,11 @@ def _build_page(state: _GUIState) -> None:
         """
     )
     starter = engine.new_project()
-    event = _event_from_config(starter)
-    display = starter.get("display_metadata") or {}
-    print_cfg = starter.get("print") or {}
     starter_values = _form_values_from_config(starter, custom_size_fallback=("500", "700"))
+    # ``engine.new_project`` intentionally remains the maintained Greenwich
+    # example fixture for CLI/API callers. The GUI has a separate empty event
+    # starter and must not invent a moment or place for a new page.
+    starter_values.update({"date": "", "time": "", "place": ""})
 
     # Local references are defined before callbacks so every callback can
     # update the corresponding control without reaching into NiceGUI internals.
@@ -394,7 +473,10 @@ def _build_page(state: _GUIState) -> None:
     advanced_expansion: Any
     location_dialog: Any
     export_dialog: Any
-    project_input: Any
+    open_dialog: Any
+    save_dialog: Any
+    open_project_input: Any
+    save_project_input: Any
     save_button: Any
     export_button: Any
     generate_button: Any
@@ -490,9 +572,6 @@ def _build_page(state: _GUIState) -> None:
         # Start from the loaded/last-generated config so unexposed data
         # settings survive a Save or a subsequent Generate.  Every editable
         # field is then overwritten from the current controls below.
-        previous_output = (state.config or {}).get("output") if isinstance(state.config, Mapping) else {}
-        previous_output = previous_output if isinstance(previous_output, Mapping) else {}
-        output_directory = state.result.output_dir if state.result else previous_output.get("directory", "./output")
         values = {
             "date": date_input.value,
             "time": time_input.value,
@@ -515,12 +594,11 @@ def _build_page(state: _GUIState) -> None:
             "show_cardinals": show_cardinals.value,
         }
         base_config = state.config if state.config is not None else engine.new_project()
-        return _config_from_form_values(
+        return _canonical_gui_config(_config_from_form_values(
             base_config,
             values,
             state.location,
-            output_directory=output_directory,
-        )
+        ))
 
     def refresh_custom_size() -> None:
         custom_size_box.set_visibility(str(paper_select.value or "").lower() == "custom")
@@ -637,25 +715,26 @@ def _build_page(state: _GUIState) -> None:
             show_error(error)
 
     async def generate_preview() -> None:
+        missing = _missing_gui_inputs(
+            date_input.value,
+            time_input.value,
+            place_input.value,
+            state.location,
+        )
+        if missing:
+            show_error(ValueError(" · ".join(missing) + "."))
+            return
         set_busy(True, "Preparing event…")
         try:
-            # Resolve once per confirmed location.  An ambiguous typed place
-            # opens the same confirmation dialog instead of choosing first.
-            if state.location is None:
-                query = str(place_input.value or "").strip()
-                state.candidates = await _io_bound(engine.search_locations, query)
-                if not state.candidates:
-                    raise StarMapError("No place matched that search. Search for a place or adjust coordinates manually.")
-                if len(state.candidates) > 1:
-                    render_candidates()
-                    raise AmbiguousLocationError(query, state.candidates)
-                set_confirm_fields(state.candidates[0])
-                location_dialog.open()
-                set_status("One result found — confirm or adjust its coordinates before generating.")
-                return
             config = current_config()
             set_status("Computing sky and rendering SVG preview…")
-            result = await _io_bound(engine.generate_preview, config)
+            # Keep the canonical config independent of this page's ephemeral
+            # workspace. The engine still renders all three artifacts once.
+            result = await _io_bound(
+                engine.generate_preview,
+                config,
+                output_directory=state.render_directory,
+            )
             if result.svg_path is None:
                 raise StarMapError("The renderer did not produce an SVG preview.")
             state.config = config
@@ -666,7 +745,7 @@ def _build_page(state: _GUIState) -> None:
             export_button.enabled = True
             show_success("Ready — SVG preview generated.")
         except BaseException as error:
-            # The expected ambiguity message is useful but should not expose a
+            # Expected location/render errors are shown without exposing a
             # traceback; candidate buttons remain visible in the left rail.
             show_error(error)
         finally:
@@ -693,20 +772,23 @@ def _build_page(state: _GUIState) -> None:
         update_zoom()
 
     async def export_format(fmt: str) -> None:
-        if not state.preview_is_current or state.config is None:
+        if not state.preview_is_current:
             show_error(StarMapError("Generate a fresh preview before exporting."))
             return
         try:
             set_busy(True, f"Exporting {fmt.upper()}…")
-            result = await _io_bound(engine.export, state.config, formats=[fmt])
-            path = result.files.get(fmt)
-            if path is None:
-                raise StarMapError(f"The {fmt.upper()} export was not created.")
-            # NiceGUI streams an explicit local path to the browser.
+            # Generate already produced PDF/SVG/PNG in the same RenderResult.
+            # Download that exact file; invoking the public export operation
+            # here would silently run the renderer a second time.
+            path = _preview_artifact(state.result, fmt)
             ui.download(str(path))
             show_success(f"{fmt.upper()} export ready.")
         except BaseException as error:
             show_error(error)
+            if "missing" in str(error).casefold():
+                state.invalidate_preview()
+                render_pending_preview("Preview file missing — Generate again.")
+                export_button.enabled = False
         finally:
             set_busy(False)
 
@@ -730,22 +812,42 @@ def _build_page(state: _GUIState) -> None:
             export_summary.text = f"Finished size: {width:g} × {height:g} mm · Bleed: {bleed:g} mm · Vector PDF"
         export_dialog.open()
 
-    async def save_project() -> None:
+    async def _save_to_path(path_value: Any) -> None:
         try:
             # Save always reflects the controls currently on screen.  It must
             # not silently persist a previous render after the form is dirty.
             config = current_config()
-            path = Path(str(project_input.value or "my-star-map.starmap").strip()).expanduser()
+            path_text = str(path_value or "my-star-map.starmap").strip()
+            path = Path(path_text).expanduser()
             state.project_path = await _io_bound(engine.save_project, config, path)
-            project_input.value = str(state.project_path)
             state.config = config
+            save_dialog.close()
             show_success(f"Saved {state.project_path.name}.")
         except BaseException as error:
             show_error(error)
 
-    async def open_project() -> None:
+    async def save_project() -> None:
+        """Save in place, or ask for a filename when this is a new project."""
+
+        if state.project_path is None:
+            save_project_input.value = ""
+            save_dialog.open()
+            return
+        await _save_to_path(state.project_path)
+
+    async def confirm_save_project() -> None:
+        await _save_to_path(save_project_input.value)
+
+    def open_project() -> None:
+        open_project_input.value = ""
+        open_dialog.open()
+
+    async def open_project_file() -> None:
         try:
-            path = Path(str(project_input.value or "").strip()).expanduser()
+            path_text = str(open_project_input.value or "").strip()
+            if not path_text:
+                raise ValueError("Choose a .starmap project file to open.")
+            path = Path(path_text).expanduser()
             config = await _io_bound(engine.load_project, path)
             values = _form_values_from_config(config)
             state.suppress_dirty = True
@@ -775,7 +877,7 @@ def _build_page(state: _GUIState) -> None:
 
             # Opening a project always discards the previous preview/location
             # first, so a file without coordinates cannot inherit old state.
-            state.config = config
+            state.config = _canonical_gui_config(config)
             state.project_path = path
             state.clear_location()
             state.result = None
@@ -801,15 +903,16 @@ def _build_page(state: _GUIState) -> None:
             render_pending_preview("Project opened — Generate preview when ready.")
             export_button.enabled = False
             show_success(f"Opened {path.name}.")
+            open_dialog.close()
         except BaseException as error:
             show_error(error)
 
     def new_project() -> None:
         state.suppress_dirty = True
         try:
-            date_input.value = starter_values["date"] or "2026-01-01"
-            time_input.value = starter_values["time"] or "22:00"
-            place_input.value = starter_values["place"] or "Greenwich, London"
+            date_input.value = starter_values["date"]
+            time_input.value = starter_values["time"]
+            place_input.value = starter_values["place"]
             paper_select.value = starter_values["paper_size"]
             width_input.value = starter_values["width_mm"]
             height_input.value = starter_values["height_mm"]
@@ -826,7 +929,8 @@ def _build_page(state: _GUIState) -> None:
             show_coordinates.value = starter_values["show_coordinates"]
             show_timezone.value = starter_values["show_timezone"]
             show_cardinals.value = starter_values["show_cardinals"]
-            project_input.value = "my-star-map.starmap"
+            open_project_input.value = ""
+            save_project_input.value = ""
         finally:
             state.suppress_dirty = False
         refresh_custom_size()
@@ -862,11 +966,11 @@ def _build_page(state: _GUIState) -> None:
         with ui.row().classes("w-full items-stretch no-wrap"):
             with ui.column().classes("tpsm-control p-7 gap-5"):
                 ui.label("MOMENT").classes("tpsm-kicker")
-                date_input = ui.input("Date", value=starter_values["date"] or "2026-01-01", on_change=mark_dirty).props("outlined dense type=date")
-                time_input = ui.input("Time", value=starter_values["time"] or "22:00", on_change=mark_dirty).props("outlined dense type=time")
+                date_input = ui.input("Date", value=starter_values["date"], on_change=mark_dirty).props("outlined dense type=date")
+                time_input = ui.input("Time", value=starter_values["time"], on_change=mark_dirty).props("outlined dense type=time")
 
                 with ui.row().classes("items-end w-full no-wrap gap-2"):
-                    place_input = ui.input("Place", value=starter_values["place"] or "Greenwich, London", on_change=place_changed).props("outlined dense").classes("grow")
+                    place_input = ui.input("Place", value=starter_values["place"], on_change=place_changed).props("outlined dense").classes("grow")
                     search_button = ui.button("Search", on_click=search_locations).props("outline no-caps")
                 summary_label = ui.label("No location confirmed yet").classes("tpsm-muted text-caption whitespace-pre-line")
                 candidate_box = ui.column().classes("w-full gap-1")
@@ -913,8 +1017,6 @@ def _build_page(state: _GUIState) -> None:
                     generate_button = ui.button("Generate preview", on_click=generate_preview).props("unelevated no-caps").classes("bg-grey-2 text-black grow")
                 ui.label("No personal text, astronomical position, or place is invented by this app.").classes("tpsm-muted text-caption")
 
-                ui.label("PROJECT FILE").classes("tpsm-kicker q-mt-md")
-                project_input = ui.input(".starmap path", value="my-star-map.starmap").props("outlined dense")
                 with ui.expansion("Technical details", value=False).classes("w-full"):
                     technical_label = ui.label("").classes("text-caption whitespace-pre-wrap")
 
@@ -957,6 +1059,25 @@ def _build_page(state: _GUIState) -> None:
             with ui.row().classes("justify-end w-full gap-2 q-mt-md"):
                 ui.button("Cancel", on_click=location_dialog.close).props("flat no-caps")
                 ui.button("Confirm", on_click=confirm_location).props("unelevated no-caps").classes("bg-grey-2 text-black")
+
+    # Project dialogs ------------------------------------------------------
+    with ui.dialog() as open_dialog:
+        with ui.card().classes("w-full max-w-md p-6"):
+            ui.label("OPEN PROJECT").classes("tpsm-kicker")
+            ui.label("Choose a .starmap file to restore its editable settings.").classes("tpsm-muted text-caption")
+            open_project_input = ui.input("Project path", placeholder="/path/to/project.starmap").props("outlined dense").classes("w-full q-mt-md")
+            with ui.row().classes("justify-end w-full gap-2 q-mt-md"):
+                ui.button("Cancel", on_click=open_dialog.close).props("flat no-caps")
+                ui.button("Open", on_click=open_project_file).props("unelevated no-caps").classes("bg-grey-2 text-black")
+
+    with ui.dialog() as save_dialog:
+        with ui.card().classes("w-full max-w-md p-6"):
+            ui.label("SAVE PROJECT").classes("tpsm-kicker")
+            ui.label("Save the current settings as a .starmap project.").classes("tpsm-muted text-caption")
+            save_project_input = ui.input("Project path", placeholder="my-star-map.starmap").props("outlined dense").classes("w-full q-mt-md")
+            with ui.row().classes("justify-end w-full gap-2 q-mt-md"):
+                ui.button("Cancel", on_click=save_dialog.close).props("flat no-caps")
+                ui.button("Save", on_click=confirm_save_project).props("unelevated no-caps").classes("bg-grey-2 text-black")
 
     # Export dialog --------------------------------------------------------
     with ui.dialog() as export_dialog:
