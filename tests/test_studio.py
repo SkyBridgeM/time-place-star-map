@@ -1,4 +1,4 @@
-"""The studio exercises the same time/location rules as the classic UI."""
+"""Studio rendering and project compatibility."""
 
 import gzip
 import json
@@ -87,3 +87,9 @@ def test_artwork_assets_in_installation():
         (root / name).is_file()
         for name in ("index.html", "studio.css", "studio.js", "atlas.png")
     )
+
+
+def test_import_legacy_project(api):
+    config = {"event": event(), "display_metadata": {"title": "纪念日", "custom_message": "相遇"}}
+    doc = {"format": "time-place-star-map", "version": "1.3.1", "config": config}
+    assert api("open", {"data": json.dumps(doc)}) == config

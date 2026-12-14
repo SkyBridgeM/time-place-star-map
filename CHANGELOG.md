@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.4.1 — Studio only
+
+- Retire the previous web editor. Studio still imports observations and text
+  from earlier projects. CLI and engine rendering remain available.
+
 ## 1.4.0 — Print studio
 
 - Make the interactive designer the default local app. Preserve the classic

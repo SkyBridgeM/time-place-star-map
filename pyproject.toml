@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "time-place-star-map"
-version = "1.4.0"
+version = "1.4.1"
 description = "Deterministic, print-first commemorative star maps with a local GUI"
 requires-python = ">=3.12"
 readme = "README.md"

@@ -938,7 +938,7 @@ $("file").onchange = async () => {
     if (
       !c.studio &&
       !confirm(
-        "这是经典版项目。导入时间、地点和文字并套用新版设计？保留原排版请使用经典版。",
+        "这是旧版项目。导入时间、地点和文字并套用工作室设计？原文件将保持不变。",
       )
     )
       return;
@@ -975,7 +975,7 @@ $("project").onclick = () => {
     { w, h, b } = geometry();
   let doc = {
     format: "time-place-star-map",
-    version: "1.4.0",
+    version: "1.4.1",
     schema_version: "1.3.0",
     config: {
       event,

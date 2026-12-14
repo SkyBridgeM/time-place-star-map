@@ -39,20 +39,9 @@ galactic plane and is not a photographic record. Daytime charts include
 stars geometrically above the horizon regardless of daylight.
 
 保存项目 downloads a .starmap file. 打开 restores the project from disk.
-Use the studio to reopen 1.4 artwork. Classic project imports transfer
-observation and text to a new layout. For the original layout, crop marks,
-configurable PNG resolution, or classic project editing, choose 经典版
-(`/classic`). The CLI continues to use the classic renderer.
-
-## Classic renderer
-
-Every classic request selects one visual preset: `framed` (the default), `minimal`, or
-`archive`. The selected preset is written to `resolved-config.yaml` and project
-files. `archive` preserves the original `assets/museum-style.yaml` appearance;
-legacy requests that still use `poster` default to it for compatibility.
-When the GUI opens an older `.starmap` file without `style_preset`, it assigns
-`archive` before showing the project. A new CLI/API config with no legacy
-`poster` section defaults to `framed`.
+Studio 1.4 projects retain their design. For older projects, confirm the
+import to apply the time, place and text to a new Studio layout. Save the
+result as a separate file to keep the original intact.
 
 ## GUI Quick Start
 
@@ -93,27 +82,6 @@ that field to return to automatic naming. Use Time precision for approximate
 times. When clocks move back, choose the occurrence by its UTC offset.
 Generating a preview does not save your project. New and Open ask before
 discarding unsaved edits. Browsers may also warn on reload or tab close.
-
-### Classic controls
-
-The classic GUI keeps only essential inputs on the home page: date, time, place, print
-size, optional custom message, and Generate/Export. Advanced visibility and
-print switches are folded away. Open and Save use dialogs, so project paths do
-not permanently occupy the main page. Preview exports download the files from
-the latest fresh render; editing any field makes Export unavailable until a
-new Generate.
-After any edit, the previous preview is marked stale and Export stays disabled
-until Generate preview runs again; Save always records the current form values.
-
-Place-name resolution is explicit rather than per-keystroke. A search can
-return several candidates (for example, multiple places named Cambridge),
-which must be confirmed. The location dialog provides a dependency-free manual
-calibration path for latitude, longitude, and IANA timezone; this remains
-reliable when an interactive map provider is unavailable.
-
-![Example star map](docs/images/star-map-example.png)
-
-![Local GUI](docs/images/gui-screenshot.png)
 
 ## What is included
 
@@ -264,11 +232,17 @@ python -m compileall -q time_place_star_map app.py launch.py scripts
 CI runs validation, offline/core tests, and import/application-construction
 smoke checks without forcing astronomy data downloads.
 
+## CLI and API presets
+
+The CLI and API accept `framed` (default), `minimal` and `archive`.
+Legacy requests with a `poster` section default to `archive`.
+These presets are separate from Studio layouts.
+
 ## Project Structure
 
 The studio combines `time_place_star_map/artwork.py`, `studio_api.py` and
-the browser files in `time_place_star_map/studio/`. The classic UI and CLI
-use `scripts/render_star_map.py`. Generated artwork, caches, environments and
+the browser files in `time_place_star_map/studio/`. The CLI
+uses `scripts/render_star_map.py`. Generated artwork, caches, environments and
 personal projects are excluded from the release.
 
 ## Third-party Data

@@ -44,7 +44,7 @@ from .models import (
 
 SUPPORTED_EXPORT_FORMATS = ("pdf", "svg", "png")
 PROJECT_FORMAT = "time-place-star-map"
-PROJECT_VERSION = "1.4.0"
+PROJECT_VERSION = "1.4.1"
 STYLE_PRESETS = ("framed", "minimal", "archive")
 DEFAULT_STYLE_PRESET = "framed"
 STYLE_PRESET_LABELS = {
@@ -132,7 +132,7 @@ class StarMapEngine:
         *,
         cache_directory: str | os.PathLike[str] | None = None,
         output_directory: str | os.PathLike[str] | None = None,
-        geocoder_user_agent: str = "time-place-star-map/1.4.0 (+local GUI)",
+        geocoder_user_agent: str = "time-place-star-map/1.4.1 (+local GUI)",
         geocoder_timeout: int = 15,
         geocoder: Any | None = None,
     ) -> None:
