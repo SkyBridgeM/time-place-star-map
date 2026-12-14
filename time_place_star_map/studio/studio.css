@@ -546,3 +546,125 @@ input[type="checkbox"] {
     font-size: 11px;
   }
 }
+#moment input[type="hidden"] {
+  display: none;
+}
+#picker {
+  margin-top: 14px;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+#picker .segments {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 2px;
+  padding: 3px;
+  margin-top: 7px;
+  border: 1px solid #1c261c35;
+  border-radius: 6px;
+  color: #807f74;
+}
+#picker .segments:focus-within {
+  border-color: #315d4b;
+}
+#picker .segments input {
+  color: #20241f;
+  font-size: 15px;
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+  padding: 0;
+  margin: 0;
+  border: 0;
+  height: 32px;
+  flex: 1;
+  cursor: text;
+}
+#picker .segments input[maxlength="4"] {
+  flex: 1.6;
+}
+#picker input:hover {
+  background: #efeee8;
+}
+#picker input:focus,
+#picker input.current {
+  outline: none;
+  background: #dfeae3;
+  color: #143b30;
+}
+#picker input::selection {
+  background: #bdd5c7;
+}
+#picker input[aria-invalid="true"] {
+  color: #a33019;
+  background: #feeae3;
+}
+#choices {
+  margin-top: 9px;
+  background: #fffefb;
+  padding: 9px;
+  border: 1px solid #1c261c25;
+  border-radius: 7px;
+  box-shadow: 0 3px 8px #101b1007;
+}
+#choices .row {
+  min-height: 32px;
+  margin-bottom: 6px;
+}
+#choices .row button {
+  padding: 6px 7px;
+  color: #315d4b;
+}
+#pickerTitle {
+  font-size: 14px;
+  font-weight: 550;
+}
+#numbers {
+  display: grid;
+  grid-template-columns: repeat(var(--columns), 1fr);
+  gap: 3px;
+}
+#numbers button,
+#numbers span {
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+  line-height: 32px;
+  padding: 0;
+}
+#numbers span {
+  font-size: 12px;
+  color: #73776e;
+}
+#numbers button:hover {
+  background: #e2ebe4;
+}
+#numbers button[aria-pressed="true"] {
+  background: #173d32;
+  color: white;
+}
+#numbers[data-dense] button {
+  line-height: 28px;
+  font-size: 12px;
+}
+#momentError:not(:empty) {
+  display: block;
+  color: #9a401f;
+  margin-top: 6px;
+}
+@media (max-width: 400px) {
+  #moment .grid.date {
+    gap: 6px;
+    grid-template-columns: 1.14fr 1fr;
+  }
+  #picker .segments input {
+    font-size: 14px;
+  }
+  #numbers {
+    gap: 1px;
+  }
+}
+@media (max-width: 760px) {
+  body:has(#choices:not([hidden])) article {
+    height: min(30svh, 220px);
+  }
+}

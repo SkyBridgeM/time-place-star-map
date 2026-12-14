@@ -46,9 +46,77 @@
               <h2>当地时间</h2>
               <small>按观测地时区计算</small>
             </div>
-            <div class="grid date">
-              <label>日期<input id="date" type="date" /></label
-              ><label>时间<input id="clock" type="time" step="1" /></label>
+            <input type="hidden" id="date" />
+            <input type="hidden" id="clock" />
+            <div id="picker">
+              <div class="grid date">
+                <div role="group" aria-label="日期">
+                  日期
+                  <div class="segments">
+                    <input
+                      aria-label="年份"
+                      placeholder="年"
+                      maxlength="4"
+                      inputmode="numeric"
+                      autocomplete="off"
+                    />
+                    /
+                    <input
+                      aria-label="月份"
+                      placeholder="月"
+                      maxlength="2"
+                      inputmode="numeric"
+                      autocomplete="off"
+                    />
+                    /
+                    <input
+                      aria-label="日"
+                      placeholder="日"
+                      maxlength="2"
+                      inputmode="numeric"
+                      autocomplete="off"
+                    />
+                  </div>
+                </div>
+                <div role="group" aria-label="时间">
+                  时间
+                  <div class="segments">
+                    <input
+                      aria-label="小时"
+                      placeholder="时"
+                      maxlength="2"
+                      inputmode="numeric"
+                      autocomplete="off"
+                    />
+                    :
+                    <input
+                      aria-label="分钟"
+                      placeholder="分"
+                      maxlength="2"
+                      inputmode="numeric"
+                      autocomplete="off"
+                    />
+                    :
+                    <input
+                      aria-label="秒"
+                      placeholder="秒"
+                      maxlength="2"
+                      inputmode="numeric"
+                      autocomplete="off"
+                    />
+                  </div>
+                </div>
+              </div>
+              <div id="choices" hidden>
+                <div class="row">
+                  <button id="prevYears" aria-label="前20年">‹ 20 年</button>
+                  <strong id="pickerTitle" aria-live="polite"></strong>
+                  <button id="nextYears" aria-label="后20年">20 年 ›</button>
+                  <button id="collapse">收起</button>
+                </div>
+                <div id="numbers"></div>
+              </div>
+              <small id="momentError" role="status"></small>
             </div>
             <label
               >时间精度<select id="precision">
@@ -165,7 +233,7 @@
               />mm
             </div>
             <div class="row">
-              <label><input type="checkbox" id="bleed" /> 四周出血 3 mm</label
+              <label><input type="checkbox" id="bleed" /> 四周预留裁切边 3 mm</label
               ><small id="physical"></small>
             </div>
           </section>

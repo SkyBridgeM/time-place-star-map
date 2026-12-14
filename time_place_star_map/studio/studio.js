@@ -701,7 +701,7 @@ function edited(e) {
   clearArtwork("设置已更改，点击「生成星图」更新预览。");
 }
 for (let el of document.querySelectorAll(
-  "#moment input,#moment select,#words input",
+  "#moment input:not(#picker input),#moment select,#words input",
 ))
   el.addEventListener("input", edited);
 for (let key of ["w", "h", "size", "bleed"])
@@ -798,6 +798,11 @@ async function load(n) {
       (k === "lines" && id === 2) ||
       (k === "labels" && ![0, 3].includes(id)) ||
       (k === "engravings" && id !== 0);
+  if (!picker.validate()) {
+    tab("moment");
+    $("notice").textContent = $("momentError").textContent;
+    return;
+  }
   const seq = serial,
     req = payload(),
     ev = req.event;
@@ -887,6 +892,7 @@ function restore(c, demo = false) {
   isDemo = demo;
   dirty = false;
   for (const [k, f] of Object.entries(fields)) $(f).value = ev[k] ?? "";
+  picker.restore();
   $("precision").value = ev.time_precision || "exact";
   $("heading").value = dm.title || "";
   $("message").value = dm.custom_message || "";
@@ -967,6 +973,11 @@ function download(blob, suffix) {
   setTimeout(() => URL.revokeObjectURL(link.href), 60000);
 }
 $("project").onclick = () => {
+  if (!picker.validate()) {
+    tab("moment");
+    toast($("momentError").textContent);
+    return;
+  }
   if (!check()) {
     toast("请先修正尺寸。");
     return;
@@ -1121,4 +1132,272 @@ $("save").onclick = async () => {
   }
 };
 new ResizeObserver(render).observe($("stage"));
+// Keep the project format independent of the visible segmented editor.
+function createMomentPicker() {
+  const fields = [...document.querySelectorAll("#picker input")];
+  const grid = $("numbers"),
+    panel = $("choices");
+  const pad = (n) => String(n).padStart(2, "0");
+  const min = [1, 1, 1, 0, 0, 0];
+  const clamp = (n, a, b) => Math.max(a, Math.min(n, b));
+  let active = -1,
+    startYear;
+  const value = (i) => Number(fields[i].value);
+  const today = new Date();
+  function max(i) {
+    if (i !== 2) return [9999, 12, null, 23, 59, 59][i];
+    const y = value(0),
+      m = value(1);
+    if (m === 2)
+      return y % 4 === 0 && (y % 100 !== 0 || y % 400 === 0) ? 29 : 28;
+    return [4, 6, 9, 11].includes(m) ? 30 : 31;
+  }
+  function valid(i) {
+    const text = fields[i].value;
+    return (
+      text !== "" &&
+      (i !== 0 || text.length === 4) &&
+      value(i) >= min[i] &&
+      value(i) <= max(i)
+    );
+  }
+  function sync(i) {
+    const date = i < 3;
+    const target = date ? $("date") : $("clock");
+    const parts = date
+      ? [0, 1, 2]
+      : fields[5].value === ""
+        ? [3, 4]
+        : [3, 4, 5];
+    target.value = parts.every(valid)
+      ? parts
+          .map((k) => (k === 0 ? fields[k].value : pad(value(k))))
+          .join(date ? "-" : ":")
+      : "";
+    target.dispatchEvent(new Event("input"));
+    validate(false);
+  }
+  function validate(requireComplete = true) {
+    let error = "";
+    fields.forEach((el, i) => {
+      const bad = el.value !== "" && !valid(i);
+      el.setAttribute("aria-invalid", String(bad));
+      if (bad && !error)
+        error =
+          i === 0
+            ? "请输入四位年份。"
+            : el.getAttribute("aria-label") +
+              "的范围是 " +
+              min[i] +
+              "–" +
+              max(i) +
+              "。";
+    });
+    if (!error && requireComplete) {
+      if (!$("date").value && fields.slice(0, 3).some((el) => el.value))
+        error = "请补全年、月、日。";
+      else if (!$("clock").value && fields.slice(3).some((el) => el.value))
+        error = "请填入小时和分钟，秒可留空。";
+    }
+    $("momentError").textContent = error;
+    return !error;
+  }
+  function close() {
+    panel.hidden = true;
+    fields.forEach((el) => el.classList.remove("current"));
+    active = -1;
+  }
+  function draw() {
+    const i = active;
+    if (i < 0) return;
+    grid.replaceChildren();
+    $("prevYears").hidden = $("nextYears").hidden = i !== 0;
+    $("collapse").hidden = i === 0;
+    $("prevYears").disabled = startYear <= 1;
+    $("nextYears").disabled = startYear + 19 >= 9999;
+    const calendar = i === 2 && valid(0) && valid(1);
+    $("pickerTitle").textContent =
+      i === 0
+        ? startYear + " – " + (startYear + 19)
+        : calendar
+          ? value(0) + " 年 " + value(1) + " 月"
+          : fields[i].getAttribute("aria-label");
+    grid.style.setProperty("--columns", [4, 4, 7, 6, 10, 10][i]);
+    grid.toggleAttribute("data-dense", i >= 4);
+    if (calendar) {
+      const first = new Date(0);
+      first.setUTCFullYear(value(0), value(1) - 1, 1);
+      for (const name of "一二三四五六日") {
+        const label = document.createElement("span");
+        label.textContent = name;
+        grid.append(label);
+      }
+      for (let j = 0; j < (first.getUTCDay() + 6) % 7; j++)
+        grid.append(document.createElement("span"));
+    }
+    const first = i === 0 ? startYear : min[i],
+      last = i === 0 ? startYear + 19 : max(i);
+    for (let n = first; n <= last; n++) {
+      const button = document.createElement("button");
+      button.textContent = i === 1 ? n + " 月" : i >= 3 ? pad(n) : String(n);
+      button.setAttribute("aria-pressed", String(valid(i) && value(i) === n));
+      button.onclick = () => {
+        write(i, n);
+        if (i === 0 || i === 1 || i === 3)
+          fields[i + 1].focus({ preventScroll: true });
+        else close();
+      };
+      grid.append(button);
+    }
+  }
+  function open(i) {
+    if (active !== i) resetScroll();
+    active = i;
+    startYear = clamp(
+      Math.floor((valid(0) ? value(0) : today.getFullYear()) / 20) * 20,
+      1,
+      9980,
+    );
+    fields.forEach((el, k) => el.classList.toggle("current", i === k));
+    panel.hidden = false;
+    draw();
+    if (matchMedia("(max-width: 760px)").matches) {
+      requestAnimationFrame(() => {
+        if (panel.hidden) return;
+        const overlap =
+          panel.getBoundingClientRect().bottom +
+          6 -
+          document.querySelector(".actions").getBoundingClientRect().top;
+        if (overlap > 0) window.scrollBy(0, overlap);
+      });
+    }
+  }
+  function page(count) {
+    startYear = clamp(startYear + 20 * count, 1, 9980);
+    draw();
+  }
+  $("prevYears").onclick = () => page(-1);
+  $("nextYears").onclick = () => page(1);
+  $("collapse").onclick = close;
+  function write(i, n) {
+    const formatted = String(n).padStart(fields[i].maxLength, "0");
+    if (fields[i].value !== formatted) {
+      fields[i].value = formatted;
+      sync(i);
+    }
+  }
+  function step(i, delta) {
+    const base = valid(i)
+      ? value(i)
+      : [today.getFullYear(), today.getMonth() + 1, 1, 0, 0, 0][i];
+    const count = max(i) - min[i] + 1;
+    write(
+      i,
+      i === 0
+        ? clamp(base + delta, 1, 9999)
+        : min[i] + ((base - min[i] + delta + count) % count),
+    );
+    open(i);
+    fields[i].select();
+  }
+  fields.forEach((el, i) => {
+    el.onfocus = () => {
+      open(i);
+      el.select();
+    };
+    el.onclick = () => {
+      if (active !== i) open(i);
+      el.select();
+    };
+    el.onblur = () => {
+      if (i && valid(i)) el.value = pad(value(i));
+    };
+    el.oninput = () => {
+      el.value = el.value.replace(/\D/g, "");
+      sync(i);
+      open(i);
+      if (el.value.length === el.maxLength && valid(i) && [0, 1, 3].includes(i))
+        fields[i + 1].focus({ preventScroll: true });
+    };
+    el.onkeydown = (e) => {
+      if (e.key === "Escape" || e.key === "Enter") {
+        e.preventDefault();
+        close();
+        el.blur();
+      } else if (e.key === "ArrowUp" || e.key === "ArrowDown") {
+        e.preventDefault();
+        step(i, e.key === "ArrowUp" ? 1 : -1);
+      } else if (i === 0 && ["PageUp", "PageDown"].includes(e.key)) {
+        e.preventDefault();
+        page(e.key === "PageUp" ? -1 : 1);
+      }
+    };
+  });
+  let distance = 0,
+    lastTime = 0,
+    previousDirection = 0;
+  function resetScroll() {
+    distance = lastTime = previousDirection = 0;
+  }
+  // Accumulate fine trackpad motion. Rapid consecutive notches step faster.
+  $("picker").addEventListener(
+    "wheel",
+    (e) => {
+      if (
+        active < 0 ||
+        e.ctrlKey ||
+        !e.deltaY ||
+        Math.abs(e.deltaX) > Math.abs(e.deltaY)
+      )
+        return;
+      const paging = active === 0 && panel.contains(e.target);
+      if (!paging) {
+        if (e.target !== fields[active] || document.activeElement !== e.target)
+          return;
+      }
+      e.preventDefault();
+      const now = performance.now(),
+        delta =
+          e.deltaY * (e.deltaMode === 1 ? 32 : e.deltaMode === 2 ? 120 : 1);
+      const fast =
+        now - lastTime < 85 &&
+        Math.sign(delta) === previousDirection &&
+        Math.abs(delta) > 15;
+      if (now - lastTime > 170 || distance * delta < 0) distance = 0;
+      lastTime = now;
+      previousDirection = Math.sign(delta);
+      distance += delta;
+      const threshold = paging ? 100 : 90;
+      if (Math.abs(distance) < threshold) return;
+      const dir = Math.sign(distance);
+      distance %= threshold;
+      if (paging) page(-dir);
+      else step(active, -dir * (fast ? [3, 2, 2, 2, 3, 3][active] : 1));
+    },
+    { passive: false },
+  );
+  document.addEventListener("click", (e) => {
+    if (!e.composedPath().includes($("picker"))) close();
+  });
+  $("picker").addEventListener("keydown", (e) => {
+    if (e.key === "Escape") close();
+  });
+  return {
+    validate,
+    restore() {
+      close();
+      $("momentError").textContent = "";
+      const values = [
+        ...($("date").value || "--").split("-"),
+        ...$("clock").value.split(":"),
+      ];
+      fields.forEach((el, i) => {
+        el.value = values[i] || "";
+        el.removeAttribute("aria-invalid");
+      });
+    },
+  };
+}
+const picker = createMomentPicker();
+
 restore(sample, true);

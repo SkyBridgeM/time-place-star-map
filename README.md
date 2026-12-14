@@ -1,258 +1,62 @@
-# Time & Place Star Map · 时地星图
+# 时地星图 · Time & Place Star Map
 
-[![CI](https://github.com/SkyBridgeM/time-place-star-map/actions/workflows/ci.yml/badge.svg)](https://github.com/SkyBridgeM/time-place-star-map/actions/workflows/ci.yml) · [MIT](LICENSE) · [下载 / Releases](https://github.com/SkyBridgeM/time-place-star-map/releases)
+简体中文 · [English](README.en.md) · [下载源码](https://github.com/SkyBridgeM/time-place-star-map/archive/refs/heads/main.zip) · [版本记录](CHANGELOG.md)
 
-选择一个时间和地点，重建当时地平线以上的星空，制作一幅可以装框的纪念画。
+输入一个地点和当地时间，看看那一刻有哪些星星在地平线以上。你可以为这片星空写下标题和寄语，在本机浏览器里排版，导出一张可以装框的纪念画。
 
-Create a print-ready star map for a moment and place. The local studio uses Skyfield, JPL ephemerides and the Hipparcos catalogue to compute star positions.
+![上海同一时刻的四款星图设计样张](docs/images/shanghai-designs.png)
 
-![Studio 1.4](docs/images/studio-1.4.png)
+上海，2024 年 1 月 1 日 20:00（UTC+8）。设计样张从左到右为 Museum、Editorial、Celestial、Archive。[查看工作室界面示例](docs/images/studio-1.4.png)
 
-## 快速开始
+## 在本机启动
 
-下载并解压源码，准备 Python 3.12–3.14。首次安装和首次生成星图需要联网下载依赖与天文数据。
+安装 Python 3.12–3.14，解压源码后打开项目文件夹。首次安装和首次生成星图时请保持联网，程序需要下载依赖和天文数据。
 
-| 系统 | 首次安装 | 日常启动 |
+| 系统 | 首次安装 | 每次启动 |
 | --- | --- | --- |
 | macOS | 双击 `Setup Star Map.command` | 双击 `Start Star Map.command` |
-| Windows | 运行 `Setup Star Map.bat` | 运行 `Start Star Map.bat` |
+| Windows | 双击 `Setup Star Map.bat` | 双击 `Start Star Map.bat` |
 | Linux | `bash setup-star-map.sh` | `bash start-star-map.sh` |
 
-首页展示可编辑的上海示例。点击「新建」，输入当地时间和地点，确认坐标后生成星图。在「设计」中切换版式、配色和尺寸。保存项目可下载 `.starmap` 文件。印刷建议导出 PDF，需要满版裁切时可勾选 3 mm 出血。
+启动后保留终端窗口。如果浏览器没有自动打开，请访问终端显示的本机地址。若 macOS 提示脚本没有执行权限，在项目目录运行 `chmod +x "Setup Star Map.command" "Start Star Map.command"`。
 
-手动输入坐标可跳过地名查询。请仅在本机运行。星座版画和银河纹理为装饰，星位由天文数据计算。第三方数据的署名和许可见 [资源说明](THIRD_PARTY_NOTICES.md)。
+## 制作第一张星图
 
-## Studio 1.4
+首页是可编辑的上海示例。想先看看效果，可以直接在「设计」中切换版式和配色。
 
-The local start command opens the Chinese print studio at `/`. The first
-view is an editable Shanghai example. Choose 新建 for a blank project.
-Use 时间与地点 to enter local time, select search results or enter coordinates.
-Use 文字与星空 to edit the printed label, heading, one-line message and sky
-details. Generate again after changing these fields. In 设计, choose Museum,
-Editorial, Celestial or Archive. Each keeps its own six inks. Size and palette
-changes update the preview locally.
+1. 点击「新建」，在「时间与地点」填写观测地的当地日期和时间。点击年月日或时分秒可展开快选，也可以直接输入，或在选中的输入框上滚动微调。
+2. 输入地名，搜索并选中匹配的结果，核对坐标和时区。也可以填写地名后手动输入经纬度和时区。遇到夏令时结束时重复出现的时刻，按 UTC 偏移量选择。
+3. 在「文字与星空」编辑标题、寄语和星空细节，点击「生成星图」。修改时间、地点或文字后，请重新生成。
+4. 在「设计」选择版式、成品尺寸和配色。点击「保存项目」下载 `.starmap`，下次用「打开」继续编辑。生成预览不会自动保存项目。
 
-PDF and SVG include optional 3 mm bleed. PNG is a trimmed preview with a
-2400 px long edge. Vector stars and outlined type share a composition with
-raster engravings or a decorative Milky Way texture. The latter follows the
-galactic plane and is not a photographic record. Daytime charts include
-stars geometrically above the horizon regardless of daylight.
+## 选择导出格式
 
-保存项目 downloads a .starmap file. 打开 restores the project from disk.
-Studio 1.4 projects retain their design. For older projects, confirm the
-import to apply the time, place and text to a new Studio layout. Save the
-result as a separate file to keep the original intact.
+| 用途 | 格式 | 交付前检查 |
+| --- | --- | --- |
+| 送印 | PDF | 确认成品尺寸。若印厂要求出血，勾选「四周预留裁切边 3 mm」 |
+| 后期排版 | SVG | 文字已转为轮廓，版画和银河纹理含位图。可选 3 mm 裁切边 |
+| 分享预览 | PNG | 长边 2400 像素，画面已裁切 |
 
-## GUI Quick Start
+工作室导出 RGB 文件。以 A2 为例，成品为 420 × 594 mm，四周各加 3 mm 后文件为 426 × 600 mm。预览始终显示裁切后的画面。
 
-For a new studio project:
+## 星位、数据与隐私
 
-```text
-Setup once → Start Star Map → 新建 → 时间与地点 → 生成星图 → 设计 → 导出 PDF
-```
+星位通过 Skyfield、JPL 星历和 Hipparcos 星表计算。白天的星图也会显示地平线以上的恒星。天气、地形遮挡、光污染和日光对肉眼观测的影响不在计算范围内。星座版画和银河纹理是装饰元素。
 
-### Windows
+天文数据下载后缓存在本机。搜索地名会将查询文字发送给 Nominatim 地理编码服务。手动填写坐标和 IANA 时区（如 `Asia/Shanghai`）即可跳过地名查询。工作室默认监听 `127.0.0.1`，请勿直接暴露到公网。
 
-First time, double-click `Setup Star Map.bat`. Later, double-click `Start Star
-Map.bat`.
+## 命令行与 Codex
 
-### macOS
-
-First time, double-click `Setup Star Map.command`. Later, double-click `Start
-Star Map.command`. If macOS does not preserve executable permissions after
-copying the repository, run:
+在项目根目录激活 Python 虚拟环境后，运行以下命令。先检查[示例配置](examples/example-config.yaml)中的输出路径，默认写入 `output/`。
 
 ```bash
-chmod +x "Setup Star Map.command" "Start Star Map.command"
-```
-
-### Linux
-
-Run `./setup-star-map.sh` once, then `./start-star-map.sh` whenever you want to
-open the GUI. The scripts use paths relative to the repository and keep the
-virtual environment local to it.
-
-The stable browser mode opens the local address shown in the terminal;
-`python app.py --native` remains an optional NiceGUI native window when
-available. A new project starts with empty date, time, and place fields. Search
-and confirm a place, then Generate preview before exporting.
-
-Print labels follow the confirmed place until you enter a custom label. Clear
-that field to return to automatic naming. Use Time precision for approximate
-times. When clocks move back, choose the occurrence by its UTC offset.
-Generating a preview does not save your project. New and Open ask before
-discarding unsaved edits. Browsers may also warn on reload or tab close.
-
-## What is included
-
-- `SKILL.md` — Codex instructions
-- `scripts/render_star_map.py` — astronomy + layout + SVG/PDF/PNG exporter
-- `scripts/preflight.py` — environment check
-- `scripts/validate_skill.py` — package/frontmatter check
-- `assets/museum-style.yaml` — original archive visual system
-- `assets/style-presets.yaml` — approved framed/minimal visual overrides
-- `examples/example-config.yaml` — request schema/example
-- `references/` — astronomy, design, and print requirements
-- `agents/openai.yaml` — optional Codex skill UI metadata
-- `requirements.lock` — full CPython 3.14 environment lock used for repeatable renders/tests (including pinned `pypdf` for PDF boxes)
-- `requirements-dev.txt` — runtime pins plus pytest for the offline core test suite
-- `tests/test_core.py` — projection, time, typography, layout, config, collision and sanity tests
-- `time_place_star_map/` — GUI-independent Engine API, models, errors, and NiceGUI page
-- `app.py` — browser-first local GUI launcher
-- `launch.py` — dependency/version check and friendly GUI launcher
-- `requirements-gui.txt` — optional NiceGUI dependency layer
-- `Setup Star Map.bat` / `Start Star Map.bat` — Windows one-click setup/start
-- `Setup Star Map.command` / `Start Star Map.command` — macOS one-click setup/start
-- `setup-star-map.sh` / `start-star-map.sh` — Linux setup/start scripts
-
-Large external astronomy datasets are deliberately not bundled. They are downloaded into a cache on first real render.
-
-See `RUN_WITH_CODEX.md` for a copy-paste handoff prompt.
-
-## Fastest way to hand this to Codex
-
-Unzip the folder and tell Codex something like:
-
-> Read `time-place-star-map/SKILL.md`. Install its requirements in an isolated environment if needed. Then use the skill to make a star map for my specified date, local time and place. Ask me only for missing required values and whether I want custom text. Render and inspect the preview before giving me the print PDF/SVG.
-
-Codex should follow the skill and do the setup itself.
-
-## Manual setup
-
-For development or a manual environment, the following remains supported:
-
-```bash
-cd time-place-star-map
-bash scripts/bootstrap.sh
-# or manually create a venv and install requirements.txt
-python scripts/preflight.py --config examples/example-config.yaml
-python scripts/render_star_map.py --config examples/example-config.yaml
-# optional core checks
-python -m pip install -r requirements-dev.txt
-python -m pytest -q tests
-```
-
-The direct developer entry point is `python app.py`. The launcher does not
-install packages automatically; if dependencies are missing it prints a short
-message directing you to the Setup script or `requirements-gui.txt`.
-
-## What it is
-
-This is a deterministic astronomy and print pipeline: Skyfield/JPL and the
-Hipparcos catalog supply positions, Stellarium constellation line data supplies
-stick figures, and the museum visual system turns them into a vector SVG and
-PDF. It is print-first, supports A4/A3/A2/A1 and validated custom portrait
-sizes, and does not use AI-generated astronomical positions, astrology,
-telemetry, or automatically written personal copy.
-
-## Print & Export
-
-PDF is the default print deliverable, SVG is the authoritative editable/archive
-master, and PNG is a preview/digital copy. `print.bleed_mm` extends the document
-canvas while keeping the trim explicit; the PDF records MediaBox and TrimBox.
-The GUI shows finished dimensions in plain language rather than exposing
-renderer internals.
-
-## Location Accuracy
-
-If a place name is provided, the GUI/Engine may send it to the configured
-Nominatim service. Results are cached for the current session and are never
-looked up on every keypress. You can avoid network geocoding completely by
-providing latitude, longitude, and an IANA timezone; DST folds and nonexistent
-local civil times are rejected or require explicit selection.
-
-## Astronomy Accuracy
-
-The map is an astronomically computed geometry map above the geometric horizon,
-not a photograph or a naked-eye visibility simulation. It does not model
-weather, terrain, clouds, light pollution, or the appearance of a particular
-print process. First-run JPL, Hipparcos, and constellation data may be cached
-from their upstream sources.
-
-## CLI / Codex Skill
-
-Existing CLI usage remains supported:
-
-```bash
+python -m pip install -r requirements.txt
 python scripts/preflight.py --config examples/example-config.yaml
 python scripts/render_star_map.py --config examples/example-config.yaml
 ```
 
-For repeatable integrations, use the thin API:
+命令行和 Python API 使用独立的样式预设 `framed`、`minimal` 和 `archive`。使用 Codex 可查阅[运行指南](RUN_WITH_CODEX.md)和 [Skill 说明](SKILL.md)。
 
-```python
-from time_place_star_map.engine import StarMapEngine
+## 许可
 
-engine = StarMapEngine()
-locations = engine.search_locations("Cambridge")
-resolved = engine.resolve_location(locations[0])
-config = engine.apply_location(engine.new_project(), resolved)
-preview = engine.generate_preview(config)
-exports = engine.export(config, formats=["pdf", "svg", "png"])
-```
-
-`.starmap` files are a human-readable YAML wrapper around the same config and
-can be saved/loaded by `StarMapEngine.save_project` and `load_project`.
-
-## Installation
-
-Core/CLI reproducibility is pinned by `requirements.txt` and
-`requirements.lock`. Install `requirements-gui.txt` only when using the local
-GUI; it layers NiceGUI on top of the core requirements. `requirements-dev.txt`
-adds pytest for offline tests. Python 3.12+ is recommended (the checked
-environment is CPython 3.14).
-
-## Data & First-run Downloads
-
-Large astronomy datasets are deliberately not bundled. A first real render may
-download DE440s/DE440, Hipparcos, and pinned Stellarium constellation data into
-the platform cache. Keep the cache outside the repository. A configured local
-JPL BSP can be supplied for supported historical/future ranges.
-
-## Privacy / Network Use
-
-There is no account, cloud sync, telemetry, analytics, or location database.
-Only explicit place searches may send the entered place string to Nominatim;
-direct coordinates and timezone skip that request. Astronomy data downloads go
-to the local cache and use their upstream public URLs.
-
-This application is designed for local use and should not be exposed directly
-to the public Internet. It binds to `127.0.0.1` by default. A non-loopback
-host such as `0.0.0.0` is refused unless `--allow-remote` is supplied
-explicitly on a trusted network.
-
-## Testing
-
-```bash
-python scripts/validate_skill.py .
-python -m pytest -q tests
-python -m compileall -q time_place_star_map app.py launch.py scripts
-```
-
-CI runs validation, offline/core tests, and import/application-construction
-smoke checks without forcing astronomy data downloads.
-
-## CLI and API presets
-
-The CLI and API accept `framed` (default), `minimal` and `archive`.
-Legacy requests with a `poster` section default to `archive`.
-These presets are separate from Studio layouts.
-
-## Project Structure
-
-The studio combines `time_place_star_map/artwork.py`, `studio_api.py` and
-the browser files in `time_place_star_map/studio/`. The CLI
-uses `scripts/render_star_map.py`. Generated artwork, caches, environments and
-personal projects are excluded from the release.
-
-## Third-party Data
-
-See `THIRD_PARTY_NOTICES.md` for JPL, Hipparcos, Stellarium, OpenStreetMap
-Nominatim, fonts, and Python dependency notices. No third-party font files are
-bundled.
-
-## License
-
-The project code is available under the [MIT License](LICENSE).
-Third-party data, dependencies and fonts retain their own terms.
-See [third-party notices](THIRD_PARTY_NOTICES.md) before redistributing data or artwork.
+代码采用 [MIT 许可](LICENSE)。第三方星表、星历和图像资源的来源及使用条件见[第三方资源说明](THIRD_PARTY_NOTICES.md)。
