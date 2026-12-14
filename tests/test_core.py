@@ -31,6 +31,115 @@ def test_zenith_maps_to_center() -> None:
     assert np.allclose([x[0], y[0], r[0]], [0.0, 0.0, 0.0])
 
 
+def test_top_title_is_measured_and_keeps_a_safe_gap_from_circle() -> None:
+    style = renderer.resolve_style_preset("framed")
+    dimensions = renderer.resolve_print_dimensions({
+        "paper_size": "A2",
+        "orientation": "portrait",
+        "dpi": 150,
+        "bleed_mm": 0,
+        "crop_marks": False,
+    })
+    fig = plt.figure(figsize=(dimensions.trim_width_mm / 25.4, dimensions.trim_height_mm / 25.4))
+    try:
+        base_top = 0.925
+        base_bottom = base_top - 0.75 * dimensions.trim_width_mm / dimensions.trim_height_mm
+        title_layout = renderer.resolve_top_title_layout(
+            fig,
+            title="NIGHT SKY",
+            page_font="DejaVu Sans",
+            title_size=30,
+            circle_top=base_top,
+            circle_bottom=base_bottom,
+            trim_height_mm=dimensions.trim_height_mm,
+            trim_bottom_fraction=0,
+            safe_inset_mm=18,
+            style=style,
+            document_height_mm=dimensions.document_height_mm,
+        )
+        assert title_layout["sky_shift_mm"] > 0
+        assert title_layout["circle_top_mm"] - title_layout["circle_bottom_mm"] == pytest.approx(315.0)
+        assert title_layout["bottom"] - title_layout["circle_top"] == pytest.approx(
+            title_layout["circle_gap_mm"] / dimensions.document_height_mm
+        )
+        lower = renderer.build_vertical_layout(
+            fig,
+            title="NIGHT SKY",
+            message=None,
+            metadata_lines=["Greenwich, London", "01 January 2026 · 22:00"],
+            page_font="DejaVu Sans",
+            sizes={"title": 30, "metadata": 13, "message": 10.5},
+            circle_bottom=title_layout["circle_bottom"],
+            circle_top=title_layout["circle_top"],
+            trim_height_mm=dimensions.trim_height_mm,
+            trim_bottom_fraction=0,
+            safe_inset_mm=18,
+            style=style,
+            document_height_mm=dimensions.document_height_mm,
+            content_width_px=fig.bbox.width,
+            title_position="top",
+            title_layout=title_layout,
+        )
+        assert lower["title_position"] == "top"
+        assert lower["positions"]["title"] == pytest.approx(title_layout["center"])
+        assert lower["title_bounds"]["bottom"] > lower["positions"]["metadata"]
+        measured_directly = renderer.build_vertical_layout(
+            fig,
+            title="NIGHT SKY",
+            message=None,
+            metadata_lines=["Greenwich, London", "01 January 2026 · 22:00"],
+            page_font="DejaVu Sans",
+            sizes={"title": 30, "metadata": 13, "message": 10.5},
+            circle_bottom=base_bottom,
+            circle_top=base_top,
+            trim_height_mm=dimensions.trim_height_mm,
+            trim_bottom_fraction=0,
+            safe_inset_mm=18,
+            style=style,
+            document_height_mm=dimensions.document_height_mm,
+            content_width_px=fig.bbox.width,
+            title_position="top",
+        )
+        assert measured_directly["title_bounds"]["sky_shift_mm"] > 0
+        assert measured_directly["title_bounds"]["bottom"] - base_top + measured_directly["title_bounds"]["sky_shift_mm"] / dimensions.document_height_mm == pytest.approx(
+            measured_directly["title_bounds"]["circle_gap_mm"] / dimensions.document_height_mm
+        )
+    finally:
+        plt.close(fig)
+
+
+def test_blank_top_title_preserves_original_sky_and_lower_stack() -> None:
+    style = renderer.resolve_style_preset("framed")
+    fig = plt.figure(figsize=(420 / 25.4, 594 / 25.4))
+    try:
+        kwargs = {
+            "message": None,
+            "metadata_lines": ["Greenwich, London", "01 January 2026 · 22:00"],
+            "page_font": "DejaVu Sans",
+            "sizes": {"title": 30, "metadata": 13, "message": 10.5},
+            "circle_bottom": 0.925 - 0.75 * 420 / 594,
+            "circle_top": 0.925,
+            "trim_height_mm": 594,
+            "trim_bottom_fraction": 0,
+            "safe_inset_mm": 18,
+            "style": style,
+            "document_height_mm": 594,
+            "content_width_px": fig.bbox.width,
+        }
+        original = renderer.build_vertical_layout(
+            fig, title=None, title_position="bottom", **kwargs
+        )
+        for blank_title in (None, "", "   "):
+            top_blank = renderer.build_vertical_layout(
+                fig, title=blank_title, title_position="top", **kwargs
+            )
+            assert top_blank["positions"] == original["positions"]
+            assert top_blank["safe_bottom"] == pytest.approx(original["safe_bottom"])
+            assert top_blank["top"] == pytest.approx(original["top"])
+    finally:
+        plt.close(fig)
+
+
 def test_dst_ambiguous_fold_requires_explicit_selection() -> None:
     with pytest.raises(ValueError, match="ambiguous"):
         renderer.parse_local_datetime("2024-11-03", "01:30", "America/New_York")
@@ -202,7 +311,8 @@ def test_custom_resolved_config_roundtrip_and_responsive_metrics() -> None:
     assert resolved["print"]["trim_width_mm"] == 500.0
     assert resolved["print"]["document_height_mm"] == 706.0
     metrics = resolved["print"]["responsive_metrics"]
-    assert metrics["label_limits"]["constellation"] >= 12
+    framed_max_labels = int(renderer.resolve_style_preset("framed")["constellations"]["max_labels"])
+    assert metrics["label_limits"]["constellation"] >= framed_max_labels
     replayed = renderer.resolve_config(resolved)
     assert replayed["print"] == resolved["print"]
 

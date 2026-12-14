@@ -1,5 +1,24 @@
 # Changelog
 
+## 1.4.0 — Print studio
+
+- Make the interactive designer the default local app. Preserve the classic
+  editor at /classic and keep its CLI and renderer schema compatible.
+- Compute all four editions from user-selected local time, coordinates and
+  timezone. Place decorative engravings only in visible constellation regions.
+- Support project download and restore, separate ink sets, print frame sizes,
+  bleed, custom labels, PDF/SVG and PNG previews.
+- Bundle studio UI and engraving assets with the wheel.
+
+## 1.3.2 — Project and location reliability
+
+- Follow confirmed location changes in automatic print labels. Preserve custom labels
+  and report the actual observation location separately in accuracy.txt.
+- Keep approximate times through project edits. Offer both UTC offsets for
+  repeated local times and reset obsolete choices when the moment changes.
+- Warn before discarding unsaved work, including after preview generation.
+- Bundle the starter project and both style files in installed wheels.
+
 ## 1.3.1 — GUI Polish and Simpler Launch
 
 - New GUI projects now start with empty date, local-time, and place inputs;

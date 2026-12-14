@@ -19,6 +19,9 @@ event:
   # exact | approximate
   time_precision: "exact"
 
+# framed | minimal | archive
+style_preset: framed
+
 display_metadata:
   title: "NIGHT SKY"
 
@@ -32,19 +35,6 @@ display_metadata:
   show_coordinates: false
   show_timezone: false
   show_cardinal_directions: false
-
-visual:
-  constellations:
-    lines: true
-    labels: true
-  bright_star_labels:
-    enabled: true
-  planets:
-    labels: true
-    show_moon: true
-    show_sun: false
-  stars:
-    magnitude_limit: 6.5
 
 print:
   paper_size: "A2"

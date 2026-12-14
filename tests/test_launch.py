@@ -58,9 +58,9 @@ def test_application_version_moves_without_changing_renderer_schema() -> None:
     from time_place_star_map.engine import PROJECT_VERSION
     from time_place_star_map.models import ProjectDocument
 
-    assert __version__ == "1.3.1"
-    assert PROJECT_VERSION == "1.3.1"
-    assert ProjectDocument(config={}).version == "1.3.1"
+    assert __version__ == "1.4.0"
+    assert PROJECT_VERSION == "1.4.0"
+    assert ProjectDocument(config={}).version == "1.4.0"
     assert ProjectDocument(config={}).schema_version == "1.3.0"
     assert renderer.RENDERER_VERSION == "1.3.0"
     assert renderer.SCHEMA_VERSION == "1.3.0"

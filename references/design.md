@@ -1,5 +1,20 @@
 # Museum Design Reference
 
+## Visual presets
+
+Requests choose one visual preset with top-level `style_preset`:
+
+- `framed` is the default: a restrained inset frame, sparse labels, and the
+  approved A2 typography baseline.
+- `minimal` removes the frame and labels while retaining the Moon when it is
+  above the horizon.
+- `archive` is the original `assets/museum-style.yaml` visual system and is
+  used automatically for legacy `poster` requests without an explicit preset.
+
+The selected preset supplies visual defaults first. Explicit `visual` fields
+then override those defaults. Event, astronomy, display, and print settings
+remain independent of the visual choice.
+
 ## Target feeling
 
 The poster should feel like:
@@ -103,10 +118,13 @@ The renderer selects from installed fonts and checks each font's OpenType/TrueTy
 
 Sizes are physical points at A2, scaled by the fourth root of resolved trim
 area and clamped independently for title, metadata, message, and labels. The
-A4 minimums are intentional: a smaller sheet should not make the archive text
-uncomfortable. Stars, object markers, and constellation lines may receive
-only a capped low-exponent detail adjustment on larger sheets; alpha hierarchy
-and astronomical data do not change.
+`archive` values remain the original museum baseline. The default `framed`
+title is 21 pt at A2, with 18–28 pt responsive caps for A4 through A1; it uses
+normal weight and a soft light-gray title color so the sky remains the primary
+anchor. `minimal` keeps its own larger title treatment. Stars, object markers,
+and constellation lines may receive only a capped low-exponent detail
+adjustment on larger sheets; alpha hierarchy and astronomical data do not
+change.
 
 Vertical text is a measured stack. A missing custom message produces no message block. A provided message wraps only for layout (the characters are not rewritten) and fails clearly if the measured block cannot fit the safe area.
 

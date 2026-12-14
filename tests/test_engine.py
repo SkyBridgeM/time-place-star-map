@@ -86,7 +86,9 @@ def test_project_roundtrip_and_extension(tmp_path: Path) -> None:
     assert path.name == "archive.starmap"
     text = path.read_text(encoding="utf-8")
     assert "format: time-place-star-map" in text
-    assert engine.load_project(path) == config
+    loaded = engine.load_project(path)
+    assert loaded["event"] == config["event"]
+    assert loaded["style_preset"] == "framed"
 
 
 def test_export_rejects_unknown_format_without_rendering() -> None:

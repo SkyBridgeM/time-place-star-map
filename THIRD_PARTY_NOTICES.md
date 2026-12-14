@@ -30,9 +30,15 @@ Pinned runtime source:
 - path: `western/index.json`
 - commit: `014fbb5e59233d133c22f9811af96b67d05a95c9`
 
-The upstream Stellarium sky-culture repository is distributed under AGPL-3.0. This package does not vendor that file; it downloads it into the local runtime cache when needed.
+The Stellarium team identifies the Western sky culture text and data as
+CC BY-SA in its [pinned authorship and license notice](https://github.com/Stellarium/stellarium-skycultures/blob/014fbb5e59233d133c22f9811af96b67d05a95c9/western/description.md#license).
+This project downloads the line definitions into the local runtime cache.
+The example charts project visible segments from these definitions onto
+the observer’s sky. The MIT license for the program does not replace those data terms.
 
-No Stellarium illustration assets are used.
+No Stellarium illustration assets are used. The four decorative engraving
+motifs in `time_place_star_map/studio/atlas.png` were generated with OpenAI
+image generation for this project. The Milky Way shading is procedural.
 
 ## OpenStreetMap Nominatim
 
@@ -54,8 +60,8 @@ No font files are included or redistributed.
 
 ## FontTools
 
-`fontTools` is used only to inspect installed font cmap tables before text is
-rendered. Font files remain on the user's system and are not downloaded,
+`fontTools` checks character coverage and temporarily extracts selected local
+font faces for text outlining. Font files remain on the user's system and are not downloaded,
 vendored, or redistributed by this package.
 
 ## pypdf
@@ -71,7 +77,6 @@ The core runtime pins Skyfield, NumPy, pandas, Matplotlib, geopy,
 timezonefinder, tzdata, PyYAML, fontTools, and pypdf in `requirements.txt`.
 The optional local browser GUI adds NiceGUI (and its transitive web-server
 dependencies) through `requirements-gui.txt`; those packages are third-party
-software with their own licenses and are not part of the project's private
-code/data license. `requirements.lock` records the core/test environment;
+software with their own licenses, independent of the MIT license for this project. `requirements.lock` records the core/test environment;
 NiceGUI is intentionally isolated as an optional layer so CLI/Skill users do
 not install it.

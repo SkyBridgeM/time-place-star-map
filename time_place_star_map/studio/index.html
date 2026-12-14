@@ -1,0 +1,199 @@
+<!doctype html>
+<html lang="zh-CN">
+  <meta charset="utf-8" /><meta
+    name="viewport"
+    content="width=device-width, initial-scale=1"
+  />
+  <title>时地星图 · 1.4</title>
+  <link rel="stylesheet" href="/studio/studio.css" />
+  <header>
+    <h1>
+      <svg width="1.3em" height="1.3em" viewBox="0 0 48 48">
+        <path
+          fill="currentColor"
+          d="M24 0L25.2 20.8 40 8 27.2 22.8 48 24 27.2 25.2 40 40 25.2 27.2 24 48 22.8 27.2 8 40 20.8 25.2 0 24 20.8 22.8 8 8 22.8 20.8Z"
+        /></svg
+      >时地星图<small>1.4</small>
+    </h1>
+    <time id="meta"></time>
+    <nav>
+      <button id="fresh">新建</button><button id="open">打开</button
+      ><button id="project">保存项目</button
+      ><a href="/classic" target="_blank" rel="noopener">经典版 ↗</a>
+    </nav>
+    <input type="file" id="file" accept=".starmap,.yaml,.yml,.json" hidden />
+  </header>
+  <main>
+    <article>
+      <div id="stage">
+        <div id="notice" role="status"></div>
+        <canvas aria-label="印刷成品预览"></canvas>
+      </div>
+      <footer>
+        <span id="name"></span><span id="status">载入中…</span
+        ><button id="zoom">放大</button>
+      </footer>
+    </article>
+    <aside>
+      <div class="tabs">
+        <button data-tab="design" aria-pressed="true">设计</button
+        ><button data-tab="moment">时间与地点</button
+        ><button data-tab="words">文字与星空</button>
+      </div>
+      <div class="panels">
+        <div id="moment" hidden>
+          <section>
+            <div class="row">
+              <h2>当地时间</h2>
+              <small>按观测地时区计算</small>
+            </div>
+            <div class="grid date">
+              <label>日期<input id="date" type="date" /></label
+              ><label>时间<input id="clock" type="time" step="1" /></label>
+            </div>
+            <label
+              >时间精度<select id="precision">
+                <option value="exact">准确时间</option>
+                <option value="approximate">大约时间</option>
+              </select></label
+            >
+            <label id="ambiguous" hidden
+              >重复时刻<select id="fold"></select
+            ></label>
+          </section>
+          <section>
+            <h2>观测地点</h2>
+            <div class="row">
+              <input
+                id="place"
+                placeholder="城市或地址"
+                aria-label="观测地点"
+                maxlength="180"
+              /><button id="search">搜索</button>
+            </div>
+            <div id="results" aria-live="polite"></div>
+            <small>搜索地名会查询 OpenStreetMap。也可以直接填写坐标。</small>
+            <div class="grid">
+              <label
+                >纬度 °<input
+                  id="lat"
+                  type="number"
+                  min="-90"
+                  max="90"
+                  step="any"
+                  placeholder="北正南负"
+              /></label>
+              <label
+                >经度 °<input
+                  id="lon"
+                  type="number"
+                  min="-180"
+                  max="180"
+                  step="any"
+                  placeholder="东正西负"
+              /></label>
+            </div>
+            <label
+              >时区<input
+                id="zone"
+                placeholder="留空按坐标识别，例如 Asia/Shanghai"
+            /></label>
+          </section>
+        </div>
+        <div id="words" hidden>
+          <section>
+            <h2>印刷文字</h2>
+            <label
+              >印刷地名<input
+                id="label"
+                maxlength="120"
+                placeholder="默认跟随观测地点"
+            /></label>
+            <label
+              >标题<input
+                id="heading"
+                maxlength="80"
+                placeholder="留空使用版式默认标题"
+            /></label>
+            <label
+              >寄语<input id="message" maxlength="160" placeholder="可选，单行"
+            /></label>
+            <small>简短的文字更适合装框。长句会自动缩小。</small>
+          </section>
+          <section>
+            <h2>星空细节</h2>
+            <label><input id="lines" type="checkbox" /> 星座连线</label>
+            <label><input id="labels" type="checkbox" /> 星座或星体名称</label>
+            <label
+              ><input id="engravings" type="checkbox" /> 古典星座版画</label
+            >
+            <label><input id="moon" type="checkbox" /> 月亮</label>
+            <label><input id="sun" type="checkbox" /> 太阳</label>
+            <p class="sub" id="facts"></p>
+          </section>
+        </div>
+        <div id="design">
+          <section>
+            <div class="row">
+              <h2>版式</h2>
+              <small><span id="caption"></span></small>
+            </div>
+            <div id="editions"></div>
+          </section>
+          <section>
+            <div class="row">
+              <h2>成品尺寸</h2>
+              <small>竖版</small>
+            </div>
+            <select id="size" aria-label="成品尺寸"></select>
+            <div id="custom" class="row" hidden>
+              <input
+                type="number"
+                aria-label="宽度毫米"
+                id="w"
+                value="420"
+                min="180"
+                max="800"
+                step="0.1"
+              />×<input
+                type="number"
+                aria-label="高度毫米"
+                id="h"
+                value="594"
+                min="225"
+                max="1200"
+                step="0.1"
+              />mm
+            </div>
+            <div class="row">
+              <label><input type="checkbox" id="bleed" /> 四周出血 3 mm</label
+              ><small id="physical"></small>
+            </div>
+          </section>
+          <section>
+            <div class="row">
+              <h2>配色</h2>
+              <span id="paletteName"></span><button id="reset">恢复原色</button>
+            </div>
+            <div id="presets"></div>
+            <div class="grid" id="inks"></div>
+            <div id="warnings" role="status"></div>
+          </section>
+        </div>
+      </div>
+      <div class="actions">
+        <button id="generate" hidden>生成星图</button>
+        <div class="row" id="exports">
+          <select id="format" aria-label="文件格式">
+            <option>PDF</option>
+            <option>SVG</option>
+            <option>PNG</option></select
+          ><button id="save" disabled>导出 PDF　↓</button>
+        </div>
+        <div class="sub" id="hint">RGB 印刷稿 · 预览显示裁切后的画面</div>
+      </div>
+    </aside>
+  </main>
+  <div id="toast" role="status" hidden></div>
+  <script src="/studio/studio.js"></script>
+</html>

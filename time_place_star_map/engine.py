@@ -44,7 +44,15 @@ from .models import (
 
 SUPPORTED_EXPORT_FORMATS = ("pdf", "svg", "png")
 PROJECT_FORMAT = "time-place-star-map"
-PROJECT_VERSION = "1.3.1"
+PROJECT_VERSION = "1.4.0"
+STYLE_PRESETS = ("framed", "minimal", "archive")
+DEFAULT_STYLE_PRESET = "framed"
+STYLE_PRESET_LABELS = {
+    "framed": "装框纪念（默认）",
+    "minimal": "极简",
+    "archive": "档案",
+}
+
 
 
 def _copy_mapping(value: Mapping[str, Any]) -> dict[str, Any]:
@@ -53,6 +61,35 @@ def _copy_mapping(value: Mapping[str, Any]) -> dict[str, Any]:
 
 def _normalise_query(value: str) -> str:
     return " ".join(str(value).strip().split()).casefold()
+
+
+def normalise_style_preset(value: Any, *, default: str = DEFAULT_STYLE_PRESET) -> str:
+    """Return one of the public style preset identifiers.
+
+    The GUI uses the English identifiers as the serialised contract while the
+    visible selector is translated.  Accepting the labels here is useful for
+    small integrations and costs nothing for project-file compatibility.
+    """
+
+    aliases = {
+        "装框纪念（默认）": "framed",
+        "装框纪念(默认)": "framed",
+        "装框纪念": "framed",
+        "极简": "minimal",
+        "档案": "archive",
+    }
+    raw = str(value or "").strip()
+    if not raw:
+        fallback = str(default or DEFAULT_STYLE_PRESET).strip().casefold()
+        if fallback not in STYLE_PRESETS:
+            raise ValidationError(f"style_preset must be one of {', '.join(STYLE_PRESETS)}.")
+        return fallback
+    candidate = aliases.get(raw, raw.casefold())
+    if candidate not in STYLE_PRESETS:
+        raise ValidationError(
+            f"style_preset must be one of {', '.join(STYLE_PRESETS)}; got {value!r}."
+        )
+    return candidate
 
 
 def _validate_coordinates(latitude: Any, longitude: Any) -> tuple[float, float]:
@@ -95,7 +132,7 @@ class StarMapEngine:
         *,
         cache_directory: str | os.PathLike[str] | None = None,
         output_directory: str | os.PathLike[str] | None = None,
-        geocoder_user_agent: str = "time-place-star-map/1.3.1 (+local GUI)",
+        geocoder_user_agent: str = "time-place-star-map/1.4.0 (+local GUI)",
         geocoder_timeout: int = 15,
         geocoder: Any | None = None,
     ) -> None:
@@ -128,6 +165,57 @@ class StarMapEngine:
 
         self._location_cache.clear()
         self._timezone_cache.clear()
+
+    def style_preset_defaults(self, preset: Any = DEFAULT_STYLE_PRESET) -> dict[str, Any]:
+        """Return visual defaults for a GUI style preset.
+
+        This boundary deliberately asks for visual defaults only, so switching
+        the selector never attempts to resolve a date or location.
+        """
+
+        selected = normalise_style_preset(preset)
+        try:
+            return _copy_mapping(renderer.resolve_style_preset(selected))
+        except ValueError as exc:
+            raise ValidationError(str(exc)) from exc
+
+    def apply_style_preset(
+        self,
+        config: Mapping[str, Any],
+        preset: Any = DEFAULT_STYLE_PRESET,
+    ) -> dict[str, Any]:
+        """Apply visual preset defaults while preserving event/text/print data.
+
+        This is a config transformation only.  It intentionally does not call
+        :meth:`resolve_config`, geocoding, or astronomy code, which makes it
+        safe for a GUI style switch while a form has incomplete event fields.
+        """
+
+        selected = normalise_style_preset(preset)
+        try:
+            result = renderer.apply_style_preset(_copy_mapping(config), selected)
+        except ValueError as exc:
+            raise ValidationError(str(exc)) from exc
+        if not isinstance(result, Mapping):
+            raise ValidationError("The renderer returned an invalid style preset config.")
+        return _copy_mapping(result)
+
+    @staticmethod
+    def repeated_time_offsets(date: str, time: str, timezone: str) -> dict[int, str]:
+        """Offer both UTC offsets only when a wall time has two valid instants."""
+        if not all((date, time, timezone)):
+            return {}
+        try:
+            offsets = {}
+            for fold in (0, 1):
+                local, _ = renderer.parse_local_datetime(date, time, timezone, fold=fold)
+                offsets[fold] = local.strftime("%z")
+        except ValueError:
+            # Incomplete inputs and gaps are validated by the renderer.
+            return {}
+        if offsets[0] == offsets[1]:
+            return {}
+        return {key: value[:3] + ":" + value[3:] for key, value in offsets.items()}
 
     def _timezone_for_coordinates(self, latitude: float, longitude: float) -> str | None:
         key = (round(float(latitude), 6), round(float(longitude), 6))
@@ -535,7 +623,19 @@ class StarMapEngine:
             destination = destination.with_suffix(".starmap")
         try:
             destination.parent.mkdir(parents=True, exist_ok=True)
-            document = ProjectDocument(config=_copy_mapping(config))
+            project_config = _copy_mapping(config)
+            # Persist an explicit preset so a newly saved modern config keeps
+            # its framed default on the next open.  A raw ``poster`` mapping
+            # identifies the pre-preset release and remains archive-styled.
+            if not str(project_config.get("style_preset") or "").strip():
+                project_config["style_preset"] = (
+                    "archive" if "poster" in project_config else DEFAULT_STYLE_PRESET
+                )
+            else:
+                project_config["style_preset"] = normalise_style_preset(
+                    project_config["style_preset"], default="archive"
+                )
+            document = ProjectDocument(config=project_config)
             payload = yaml.safe_dump(document.as_dict(), allow_unicode=True, sort_keys=False)
             with tempfile.NamedTemporaryFile(
                 "w", encoding="utf-8", dir=destination.parent, prefix=f".{destination.name}.", suffix=".tmp", delete=False
@@ -572,16 +672,31 @@ class StarMapEngine:
             raise ProjectFileError(f"Unsupported project format “{payload.get('format')}”.")
         if not isinstance(config, Mapping):
             raise ProjectFileError("The .starmap file does not contain a config mapping.")
-        return _copy_mapping(config)
+        project_config = _copy_mapping(config)
+        # Files from before the preset selector represented the original
+        # museum/archive treatment.  Annotate them without rewriting their
+        # raw visual mapping; custom saved visuals must remain intact.
+        project_config["style_preset"] = normalise_style_preset(
+            project_config.get("style_preset"), default="archive"
+        )
+        return project_config
 
     def new_project(self) -> dict[str, Any]:
         """Return the maintained public example as a safe starter config."""
 
         example = self.project_root / "examples" / "example-config.yaml"
         try:
-            return renderer.load_yaml(example)
+            return self.apply_style_preset(renderer.load_yaml(example), DEFAULT_STYLE_PRESET)
         except Exception as exc:
             raise ProjectFileError("The example project could not be loaded.", details=traceback.format_exc()) from exc
 
 
-__all__ = ["SUPPORTED_EXPORT_FORMATS", "StarMapEngine"]
+__all__ = [
+    "DEFAULT_STYLE_PRESET",
+    "PROJECT_FORMAT",
+    "STYLE_PRESETS",
+    "STYLE_PRESET_LABELS",
+    "SUPPORTED_EXPORT_FORMATS",
+    "StarMapEngine",
+    "normalise_style_preset",
+]

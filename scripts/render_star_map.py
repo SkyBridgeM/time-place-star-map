@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import argparse
+import copy
 import hashlib
 import json
 import math
@@ -12,6 +13,7 @@ import struct
 import sys
 import urllib.request
 import warnings
+from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from functools import lru_cache
@@ -50,7 +52,13 @@ except ImportError:  # pragma: no cover - exercised by preflight/install checks
 
 
 SKILL_ROOT = Path(__file__).resolve().parents[1]
+# Wheels keep the YAML files inside the application namespace.
+if (SKILL_ROOT / "time_place_star_map" / "assets" / "museum-style.yaml").is_file():
+    SKILL_ROOT = SKILL_ROOT / "time_place_star_map"
 STYLE_PATH = SKILL_ROOT / "assets" / "museum-style.yaml"
+STYLE_PRESETS_PATH = SKILL_ROOT / "assets" / "style-presets.yaml"
+STYLE_PRESET_NAMES = ("framed", "minimal", "archive")
+DEFAULT_STYLE_PRESET = "framed"
 RENDERER_VERSION = "1.3.0"
 SCHEMA_VERSION = "1.3.0"
 
@@ -65,6 +73,12 @@ PAPER_MM = {
     "A3": (297.0, 420.0),
     "A2": (420.0, 594.0),
     "A1": (594.0, 841.0),
+    "20X30": (200.0, 300.0),
+    "30X40": (300.0, 400.0),
+    "40X50": (400.0, 500.0),
+    "40X60": (400.0, 600.0),
+    "50X70": (500.0, 700.0),
+    "60X90": (600.0, 900.0),
 }
 
 CUSTOM_RATIO_MIN = 0.60
@@ -199,6 +213,110 @@ def deep_merge(base: dict[str, Any], override: dict[str, Any]) -> dict[str, Any]
 def load_yaml(path: Path) -> dict[str, Any]:
     data = yaml.safe_load(path.read_text(encoding="utf-8"))
     return data or {}
+
+
+def _normalise_style_preset(name: Any) -> str:
+    """Validate and canonicalise the public style-preset enum."""
+    value = str(name or "").strip().lower()
+    if value not in STYLE_PRESET_NAMES:
+        choices = ", ".join(STYLE_PRESET_NAMES)
+        raise ValueError(f"style_preset must be one of {choices}; got {name!r}.")
+    return value
+
+
+def _normalise_title_position(value: Any) -> str:
+    """Validate the opt-in title placement while preserving the old default."""
+    position = str(value or "bottom").strip().lower()
+    if position not in {"bottom", "top"}:
+        raise ValueError(
+            "visual.layout.title_position must be 'bottom' or 'top'."
+        )
+    return position
+
+
+def _visual_style(source: dict[str, Any]) -> dict[str, Any]:
+    """Extract only visual keys from a complete style source."""
+    style = copy.deepcopy(source)
+    for key in ("print", "display_metadata", "display", "metadata", "astronomy"):
+        style.pop(key, None)
+    return style
+
+
+def resolve_style_preset(name: str) -> dict[str, Any]:
+    """Return a fresh copy of one visual style preset's resolved defaults.
+
+    ``archive`` is exactly the visual portion of ``assets/museum-style.yaml``.
+    ``framed`` and ``minimal`` layer the approved sample overrides from
+    ``assets/style-presets.yaml`` on that archive baseline.  The returned
+    mapping is independent and may be edited by a caller without mutating a
+    subsequent resolution.
+    """
+    preset = _normalise_style_preset(name)
+    archive = _visual_style(load_yaml(STYLE_PATH))
+    if preset == "archive":
+        return archive
+
+    preset_source = load_yaml(STYLE_PRESETS_PATH)
+    overrides = preset_source.get(preset)
+    if not isinstance(overrides, dict):
+        raise ValueError(f"Style preset {preset!r} is not defined in {STYLE_PRESETS_PATH.name}.")
+    return deep_merge(archive, copy.deepcopy(overrides))
+
+
+def apply_style_preset(config: Mapping[str, Any], name: str) -> dict[str, Any]:
+    """Return ``config`` with its visual layer reset to ``name``.
+
+    Event, astronomy, display, print, output, data, and other request fields
+    are copied unchanged.  Existing visual keys are intentionally discarded so
+    a GUI style switch cannot carry stale overrides from the previously chosen
+    preset; legacy ``poster`` visual keys are removed while its display and
+    print keys remain available for compatibility.
+    """
+    preset = _normalise_style_preset(name)
+    source_config = copy.deepcopy(dict(config))
+    source_astronomy = source_config.get("astronomy")
+    source_visual = source_config.get("visual")
+    source_poster = source_config.get("poster")
+
+    # Magnitude is an astronomy choice even though the legacy schema placed it
+    # under poster/visual.  Carry an explicit choice across a style switch,
+    # while ignoring the full resolved preset's ordinary 6.5 default.
+    magnitude_limit: Any = None
+    if isinstance(source_astronomy, dict) and "magnitude_limit" in source_astronomy:
+        magnitude_limit = source_astronomy["magnitude_limit"]
+    elif isinstance(source_poster, dict) and "magnitude_limit" in source_poster:
+        magnitude_limit = source_poster["magnitude_limit"]
+    elif isinstance(source_visual, dict):
+        source_stars = source_visual.get("stars")
+        if isinstance(source_stars, dict) and "magnitude_limit" in source_stars:
+            old_preset = source_config.get("style_preset")
+            old_default: Any = None
+            if old_preset is not None:
+                try:
+                    old_default = resolve_style_preset(old_preset)["stars"].get("magnitude_limit")
+                except (TypeError, ValueError, KeyError):
+                    old_default = None
+            if old_preset is None or source_stars["magnitude_limit"] != old_default:
+                magnitude_limit = source_stars["magnitude_limit"]
+
+    result = copy.deepcopy(dict(config))
+    result["style_preset"] = preset
+    result["visual"] = resolve_style_preset(preset)
+    if magnitude_limit is not None:
+        result.setdefault("astronomy", {})["magnitude_limit"] = magnitude_limit
+    poster = result.get("poster")
+    if isinstance(poster, dict):
+        for key in (
+            "constellation_lines",
+            "constellation_labels",
+            "bright_star_labels",
+            "planet_labels",
+            "show_moon",
+            "show_sun",
+            "magnitude_limit",
+        ):
+            poster.pop(key, None)
+    return result
 
 
 def _format_utc_offset(offset: Any) -> str:
@@ -678,24 +796,40 @@ def responsive_metrics(
 
 
 def resolve_config(cfg: dict[str, Any], event: Event | None = None) -> dict[str, Any]:
-    """Resolve museum defaults and request overrides into one reproducible config.
+    """Resolve a selected visual preset and request overrides into one config.
 
     Existing ``poster`` requests remain accepted.  New requests may use
     ``visual``, ``display_metadata`` and ``print`` directly; in either case
-    this function is the only place where defaults are selected.
+    this function is the only place where defaults are selected.  New-style
+    requests without ``style_preset`` use ``framed``.  A request that still
+    supplies the legacy ``poster`` section uses ``archive`` for compatibility.
     """
     style_source = load_yaml(STYLE_PATH)
-    style = dict(style_source)
-    style_print = style.pop("print", {}) or {}
-    style_display = style.pop(
-        "display_metadata", style.pop("display", style.pop("metadata", {}))
+    style_print = style_source.pop("print", {}) or {}
+    style_display = style_source.pop(
+        "display_metadata", style_source.pop("display", style_source.pop("metadata", {}))
     ) or {}
-    style_astronomy = style.pop("astronomy", {}) or {}
+    style_astronomy = style_source.pop("astronomy", {}) or {}
+
+    requested_preset = cfg.get("style_preset")
+    if requested_preset is None:
+        requested_preset = (
+            "archive"
+            if "poster" in cfg and cfg.get("poster") is not None
+            else DEFAULT_STYLE_PRESET
+        )
+    style_preset = _normalise_style_preset(requested_preset)
 
     poster = cfg.get("poster") or {}
     legacy_visual, legacy_display, legacy_print = _legacy_overrides(poster)
-    visual = deep_merge(style, legacy_visual)
+    visual = resolve_style_preset(style_preset)
+    visual = deep_merge(visual, legacy_visual)
     visual = deep_merge(visual, cfg.get("visual") or {})
+    layout_cfg = visual.get("layout")
+    if isinstance(layout_cfg, dict) and "title_position" in layout_cfg:
+        layout_cfg["title_position"] = _normalise_title_position(
+            layout_cfg.get("title_position")
+        )
 
     display = dict(style_display)
     display = deep_merge(display, legacy_display)
@@ -769,6 +903,7 @@ def resolve_config(cfg: dict[str, Any], event: Event | None = None) -> dict[str,
     }
     return {
         "schema_version": SCHEMA_VERSION,
+        "style_preset": style_preset,
         "event": event_record,
         "display_metadata": display,
         "astronomy": astronomy,
@@ -1273,6 +1408,104 @@ def measure_text_block(
     return float(box.width), float(box.height)
 
 
+def resolve_top_title_layout(
+    fig: Any,
+    *,
+    title: str,
+    page_font: str,
+    title_size: float,
+    circle_top: float,
+    circle_bottom: float,
+    trim_height_mm: float,
+    trim_bottom_fraction: float,
+    safe_inset_mm: float,
+    style: dict[str, Any],
+    document_height_mm: float | None = None,
+) -> dict[str, Any]:
+    """Measure a top title and make the smallest safe sky translation.
+
+    The sky's diameter and all projected astronomy remain unchanged.  The
+    returned ``circle_top``/``circle_bottom`` coordinates move the existing
+    axes down only when the measured title and its physical gap would touch
+    the circle.  Coordinates are figure fractions so they can be applied to
+    an already-created Matplotlib axes without changing any astronomical
+    positions.
+    """
+    if not str(title).strip():
+        raise ValueError("A top title layout requires non-empty title text.")
+    document_height = float(document_height_mm or trim_height_mm)
+    if document_height <= 0:
+        raise ValueError("document_height_mm must be positive for top-title layout.")
+    layout_cfg = style.get("layout") or {}
+    try:
+        title_offset_mm = float(layout_cfg.get("top_title_offset_mm", 34.0))
+        circle_gap_mm = float(layout_cfg.get("top_title_circle_gap_mm", 7.0))
+    except (TypeError, ValueError) as exc:
+        raise ValueError(
+            "layout.top_title_offset_mm and top_title_circle_gap_mm must be numbers."
+        ) from exc
+    if not math.isfinite(title_offset_mm) or title_offset_mm <= 0:
+        raise ValueError("layout.top_title_offset_mm must be a positive number.")
+    if not math.isfinite(circle_gap_mm) or circle_gap_mm < 0:
+        raise ValueError("layout.top_title_circle_gap_mm must be non-negative.")
+
+    fig.canvas.draw()
+    width_px, height_px = measure_text_block(
+        fig,
+        str(title),
+        fontfamily=page_font,
+        fontsize=title_size,
+        linespacing=1.1,
+    )
+    title_height_fraction = height_px / fig.bbox.height
+    title_half_fraction = title_height_fraction / 2.0
+    trim_top = trim_bottom_fraction + trim_height_mm / document_height
+    safe_top = trim_top - safe_inset_mm / document_height
+    center = trim_top - title_offset_mm / document_height
+    # Keep the measured title inside the trim-relative border safe area.  If
+    # a caller chooses a tighter custom offset, lowering the centre is the
+    # smallest adjustment that preserves the title's requested placement.
+    center = min(center, safe_top - title_half_fraction)
+    title_top = center + title_half_fraction
+    title_bottom = center - title_half_fraction
+    safe_bottom = trim_bottom_fraction + safe_inset_mm / document_height
+    if title_bottom <= safe_bottom:
+        raise ValueError(
+            "Top title is too tall for the trim-relative safe area; choose a larger paper or shorter title."
+        )
+
+    required_circle_top = title_bottom - circle_gap_mm / document_height
+    sky_shift_fraction = max(0.0, circle_top - required_circle_top)
+    final_circle_top = circle_top - sky_shift_fraction
+    final_circle_bottom = circle_bottom - sky_shift_fraction
+    if final_circle_bottom < safe_bottom:
+        raise ValueError(
+            "Top title leaves no trim-relative safe area below the sky circle; choose a larger paper or adjust layout."
+        )
+    if title_bottom - final_circle_top + 1e-12 < circle_gap_mm / document_height:
+        raise ValueError("Top title and sky circle overlap after layout measurement.")
+
+    def trim_mm_from_figure_y(value: float) -> float:
+        return (value - trim_bottom_fraction) * document_height
+
+    return {
+        "position": "top",
+        "center": center,
+        "top": title_top,
+        "bottom": title_bottom,
+        "height_fraction": title_height_fraction,
+        "height_mm": title_height_fraction * document_height,
+        "width_px": width_px,
+        "offset_from_trim_top_mm": (trim_top - center) * document_height,
+        "circle_gap_mm": circle_gap_mm,
+        "sky_shift_mm": sky_shift_fraction * document_height,
+        "circle_top": final_circle_top,
+        "circle_bottom": final_circle_bottom,
+        "circle_top_mm": trim_mm_from_figure_y(final_circle_top),
+        "circle_bottom_mm": trim_mm_from_figure_y(final_circle_bottom),
+    }
+
+
 def build_vertical_layout(
     fig: Any,
     *,
@@ -1288,11 +1521,65 @@ def build_vertical_layout(
     style: dict[str, Any],
     document_height_mm: float | None = None,
     content_width_px: float | None = None,
+    title_position: str | None = None,
+    title_layout: Mapping[str, Any] | None = None,
+    circle_top: float | None = None,
 ) -> dict[str, Any]:
     """Compute a measured lower-page stack and reject genuine overflow."""
     fig.canvas.draw()
+    if title is not None and not str(title).strip():
+        title = None
     document_height = float(document_height_mm or trim_height_mm)
     layout_cfg = style.get("layout") or {}
+    position_mode = _normalise_title_position(
+        title_position if title_position is not None else layout_cfg.get("title_position")
+    )
+    if position_mode == "top" and title:
+        if title_layout is None:
+            if circle_top is None:
+                raise ValueError("Top title layout requires the measured sky circle top.")
+            title_layout = resolve_top_title_layout(
+                fig,
+                title=str(title),
+                page_font=page_font,
+                title_size=sizes["title"],
+                circle_top=float(circle_top),
+                circle_bottom=float(circle_bottom),
+                trim_height_mm=trim_height_mm,
+                trim_bottom_fraction=trim_bottom_fraction,
+                safe_inset_mm=safe_inset_mm,
+                style=style,
+                document_height_mm=document_height,
+            )
+        # A direct caller may ask this function to measure the top title
+        # itself.  Keep the lower typography region in sync with the shifted
+        # circle just as the full renderer does after moving the axes.
+        circle_top = float(title_layout["circle_top"])
+        circle_bottom = float(title_layout.get("circle_bottom", circle_bottom))
+        gap_fraction = float(title_layout.get("circle_gap_mm", 0.0)) / document_height
+        if float(title_layout["bottom"]) - float(circle_top) + 1e-12 < gap_fraction:
+            raise ValueError("Top title and sky circle overlap in the measured layout.")
+
+    title_width_px: float | None = None
+    if title:
+        if title_layout is not None and "width_px" in title_layout:
+            title_width_px = float(title_layout["width_px"])
+        else:
+            title_width_px, _ = measure_text_block(
+                fig,
+                str(title),
+                fontfamily=page_font,
+                fontsize=sizes["title"],
+                linespacing=1.1,
+            )
+        if content_width_px is not None:
+            max_title_width = content_width_px * float(
+                layout_cfg.get("max_message_width_fraction", 0.78)
+            )
+            if title_width_px > max_title_width:
+                raise ValueError(
+                    "Title is wider than the safe typography area; shorten it or choose a larger paper."
+                )
     gap_to_circle = float(layout_cfg.get("circle_to_text_gap_mm", 10.0)) / document_height
     section_gap = float(layout_cfg.get("section_gap_mm", 5.0)) / document_height
     safe_extra = float(layout_cfg.get("safe_bottom_extra_mm", 8.0)) / document_height
@@ -1351,7 +1638,7 @@ def build_vertical_layout(
         )
         typography.append({"name": "message", "text": message_text, "height_px": height})
 
-    if title:
+    if title and position_mode == "bottom":
         title = str(title)
         _, height = measure_text_block(
             fig, title, fontfamily=page_font, fontsize=sizes["title"], linespacing=1.1
@@ -1388,13 +1675,28 @@ def build_vertical_layout(
         section_fraction = section["height_px"] / fig.bbox.height
         positions[section["name"]] = top - section_fraction / 2.0
         top -= section_fraction + section_gap
-    return {
+    if title and position_mode == "top" and title_layout is not None:
+        positions["title"] = float(title_layout["center"])
+
+    result = {
         "message_lines": message_lines,
         "positions": positions,
         "safe_bottom": safe_bottom,
         "top": lower_top,
         "height_fraction": total_fraction,
+        "title_position": position_mode,
     }
+    if title and position_mode == "top" and title_layout is not None:
+        result["title_bounds"] = {
+            "top": float(title_layout["top"]),
+            "bottom": float(title_layout["bottom"]),
+            "height_fraction": float(title_layout["height_fraction"]),
+            "height_mm": float(title_layout["height_mm"]),
+            "offset_from_trim_top_mm": float(title_layout["offset_from_trim_top_mm"]),
+            "circle_gap_mm": float(title_layout["circle_gap_mm"]),
+            "sky_shift_mm": float(title_layout["sky_shift_mm"]),
+        }
+    return result
 
 def _twilight_state(sun_altitude_deg: float | None) -> str:
     if sun_altitude_deg is None:
@@ -1889,7 +2191,8 @@ def render(cfg: dict[str, Any], config_path: Path) -> Path:
         )
 
     title_value = display.get("title")
-    title = str(title_value) if title_value is not None and str(title_value) else None
+    raw_title = str(title_value) if title_value is not None else ""
+    title = raw_title if raw_title.strip() else None
     message_value = display.get("custom_message")
     message = str(message_value) if message_value is not None else None
     if message is not None and not message.strip():
@@ -1898,6 +2201,34 @@ def render(cfg: dict[str, Any], config_path: Path) -> Path:
         [str(title or ""), str(message or ""), event.display_place, format_date(event), format_time(event)]
     )
     page_font = choose_font(all_text)
+    title_position = _normalise_title_position(
+        (style.get("layout") or {}).get("title_position")
+    )
+    title_layout: dict[str, Any] | None = None
+    if title and title_position == "top":
+        title_layout = resolve_top_title_layout(
+            fig,
+            title=title,
+            page_font=page_font,
+            title_size=typography["title"],
+            circle_top=ax_top,
+            circle_bottom=ax_bottom,
+            trim_height_mm=trim_h_mm,
+            trim_bottom_fraction=trim_y,
+            safe_inset_mm=inset_mm,
+            style=style,
+            document_height_mm=doc_h_mm,
+        )
+        ax_top = float(title_layout["circle_top"])
+        ax_bottom = float(title_layout["circle_bottom"])
+        # The axes already contain the calculated stars and labels. Moving
+        # the axes as a whole changes only their page placement and leaves
+        # the astronomical projection and all celestial anchors untouched.
+        ax.set_position([ax_left, ax_bottom, ax_w, ax_h])
+        responsive["circle_top_mm"] = float(title_layout["circle_top_mm"])
+        responsive["circle_bottom_mm"] = float(title_layout["circle_bottom_mm"])
+        responsive["sky_circle_shift_mm"] = float(title_layout["sky_shift_mm"])
+    resolved["print"]["responsive_metrics"] = responsive
 
     metadata_lines: list[str] = []
     if bool(display.get("show_location", True)):
@@ -1948,6 +2279,9 @@ def render(cfg: dict[str, Any], config_path: Path) -> Path:
         style=style,
         document_height_mm=doc_h_mm,
         content_width_px=trim_width_px,
+        title_position=title_position,
+        title_layout=title_layout,
+        circle_top=ax_top,
     )
     max_text_width = trim_width_px * float(layout_cfg.get("max_message_width_fraction", 0.78))
     if title and _text_width_px(fig, title, page_font, typography["title"]) > max_text_width:
@@ -1968,17 +2302,18 @@ def render(cfg: dict[str, Any], config_path: Path) -> Path:
             linespacing=float(layout_cfg.get("message_linespacing", 1.45)),
         )
     if title and "title" in positions:
+        title_typography = style.get("typography") or {}
         fig.text(
             0.5,
             positions["title"],
             title,
             ha="center",
             va="center",
-            color=fg,
-            alpha=0.95,
+            color=title_typography.get("title_color", fg),
+            alpha=float(title_typography.get("title_alpha", 0.95)),
             fontsize=typography["title"],
             fontfamily=page_font,
-            weight="medium",
+            weight=title_typography.get("title_weight", "medium"),
         )
     if metadata_lines and "metadata" in positions:
         fig.text(
@@ -2082,6 +2417,7 @@ def render(cfg: dict[str, Any], config_path: Path) -> Path:
         },
         "display_metadata": display,
         "design": {
+            "style_preset": resolved["style_preset"],
             "style": str(style.get("name", "museum")),
             "paper_size": paper,
             "size_mode": dimensions.size_mode,
@@ -2138,7 +2474,8 @@ def render(cfg: dict[str, Any], config_path: Path) -> Path:
     accuracy = f"""ASTRONOMICAL DATA
 
 Observation location:
-{event.display_place}
+{event.place}
+Printed label: {event.display_place}
 {event.latitude:.6f}, {event.longitude:.6f}
 
 Local civil time:
@@ -2194,6 +2531,7 @@ Moon illuminated fraction:
 Print document:
 {doc_w_mm:.2f} × {doc_h_mm:.2f} mm including {bleed_mm:.2f} mm bleed; trim {trim_w_mm:.2f} × {trim_h_mm:.2f} mm
 Crop marks: {"on" if print_cfg["crop_marks"] else "off"}
+Style preset: {resolved["style_preset"]}
 Size mode: {dimensions.size_mode}
 Responsive detail scale: {float(responsive.get("detail_scale", 1.0)):.4f}
 Circle diameter: {float(responsive.get("circle_diameter_mm", 0.0)):.2f} mm

@@ -30,6 +30,7 @@ time-place-star-map-cache/
 *.log
 
 # Generated personal outputs (keep source examples under examples/)
+*.starmap
 output/
 qa-output/
 comparison/

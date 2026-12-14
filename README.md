@@ -1,22 +1,65 @@
-# Time & Place Star Map
+# Time & Place Star Map · 时地星图
 
-Application release: `1.3.1` · renderer/schema release: `1.3.0`.
+[![CI](https://github.com/SkyBridgeM/time-place-star-map/actions/workflows/ci.yml/badge.svg)](https://github.com/SkyBridgeM/time-place-star-map/actions/workflows/ci.yml) · [MIT](LICENSE) · [下载 / Releases](https://github.com/SkyBridgeM/time-place-star-map/releases)
 
-A local browser GUI and reusable Codex skill for creating an astronomically grounded, museum-style star map for a specific **date, local time, and place**.
+选择一个时间和地点，重建当时地平线以上的星空，制作一幅可以装框的纪念画。
 
-It is designed for physical printing and framing, not for AI-generated “space art.”
+Create a print-ready star map for a moment and place. The local studio uses Skyfield, JPL ephemerides and the Hipparcos catalogue to compute star positions.
 
-Enter a date, time, and place, confirm the coordinates, and get a scientifically
-computed, print-ready museum-style sky. The GUI is the ordinary v1.3.1 entry
-point; the CLI and Codex Skill remain available for repeatable or advanced
-workflows.
+![Studio 1.4](docs/images/studio-1.4.png)
+
+## 快速开始
+
+下载并解压源码，准备 Python 3.12–3.14。首次安装和首次生成星图需要联网下载依赖与天文数据。
+
+| 系统 | 首次安装 | 日常启动 |
+| --- | --- | --- |
+| macOS | 双击 `Setup Star Map.command` | 双击 `Start Star Map.command` |
+| Windows | 运行 `Setup Star Map.bat` | 运行 `Start Star Map.bat` |
+| Linux | `bash setup-star-map.sh` | `bash start-star-map.sh` |
+
+首页展示可编辑的上海示例。点击「新建」，输入当地时间和地点，确认坐标后生成星图。在「设计」中切换版式、配色和尺寸。保存项目可下载 `.starmap` 文件。印刷建议导出 PDF，需要满版裁切时可勾选 3 mm 出血。
+
+手动输入坐标可跳过地名查询。请仅在本机运行。星座版画和银河纹理为装饰，星位由天文数据计算。第三方数据的署名和许可见 [资源说明](THIRD_PARTY_NOTICES.md)。
+
+## Studio 1.4
+
+The local start command opens the Chinese print studio at `/`. The first
+view is an editable Shanghai example. Choose 新建 for a blank project.
+Use 时间与地点 to enter local time, select search results or enter coordinates.
+Use 文字与星空 to edit the printed label, heading, one-line message and sky
+details. Generate again after changing these fields. In 设计, choose Museum,
+Editorial, Celestial or Archive. Each keeps its own six inks. Size and palette
+changes update the preview locally.
+
+PDF and SVG include optional 3 mm bleed. PNG is a trimmed preview with a
+2400 px long edge. Vector stars and outlined type share a composition with
+raster engravings or a decorative Milky Way texture. The latter follows the
+galactic plane and is not a photographic record. Daytime charts include
+stars geometrically above the horizon regardless of daylight.
+
+保存项目 downloads a .starmap file. 打开 restores the project from disk.
+Use the studio to reopen 1.4 artwork. Classic project imports transfer
+observation and text to a new layout. For the original layout, crop marks,
+configurable PNG resolution, or classic project editing, choose 经典版
+(`/classic`). The CLI continues to use the classic renderer.
+
+## Classic renderer
+
+Every classic request selects one visual preset: `framed` (the default), `minimal`, or
+`archive`. The selected preset is written to `resolved-config.yaml` and project
+files. `archive` preserves the original `assets/museum-style.yaml` appearance;
+legacy requests that still use `poster` default to it for compatibility.
+When the GUI opens an older `.starmap` file without `style_preset`, it assigns
+`archive` before showing the project. A new CLI/API config with no legacy
+`poster` section defaults to `framed`.
 
 ## GUI Quick Start
 
-The normal workflow is:
+For a new studio project:
 
 ```text
-Setup once → Start Star Map → Choose moment → Generate → Export PDF
+Setup once → Start Star Map → 新建 → 时间与地点 → 生成星图 → 设计 → 导出 PDF
 ```
 
 ### Windows
@@ -45,7 +88,15 @@ The stable browser mode opens the local address shown in the terminal;
 available. A new project starts with empty date, time, and place fields. Search
 and confirm a place, then Generate preview before exporting.
 
-The GUI keeps only essential inputs on the home page: date, time, place, print
+Print labels follow the confirmed place until you enter a custom label. Clear
+that field to return to automatic naming. Use Time precision for approximate
+times. When clocks move back, choose the occurrence by its UTC offset.
+Generating a preview does not save your project. New and Open ask before
+discarding unsaved edits. Browsers may also warn on reload or tab close.
+
+### Classic controls
+
+The classic GUI keeps only essential inputs on the home page: date, time, place, print
 size, optional custom message, and Generate/Export. Advanced visibility and
 print switches are folded away. Open and Save use dialogs, so project paths do
 not permanently occupy the main page. Preview exports download the files from
@@ -70,7 +121,8 @@ reliable when an interactive map provider is unavailable.
 - `scripts/render_star_map.py` — astronomy + layout + SVG/PDF/PNG exporter
 - `scripts/preflight.py` — environment check
 - `scripts/validate_skill.py` — package/frontmatter check
-- `assets/museum-style.yaml` — default visual system
+- `assets/museum-style.yaml` — original archive visual system
+- `assets/style-presets.yaml` — approved framed/minimal visual overrides
 - `examples/example-config.yaml` — request schema/example
 - `references/` — astronomy, design, and print requirements
 - `agents/openai.yaml` — optional Codex skill UI metadata
@@ -214,11 +266,10 @@ smoke checks without forcing astronomy data downloads.
 
 ## Project Structure
 
-The existing `scripts/render_star_map.py` remains the authoritative renderer.
-`time_place_star_map/engine.py` is a thin public boundary used by `gui.py` and
-other local integrations. `assets/museum-style.yaml` remains the single visual
-system source. `output/`, local caches, virtual environments, and generated
-personal files are ignored by Git.
+The studio combines `time_place_star_map/artwork.py`, `studio_api.py` and
+the browser files in `time_place_star_map/studio/`. The classic UI and CLI
+use `scripts/render_star_map.py`. Generated artwork, caches, environments and
+personal projects are excluded from the release.
 
 ## Third-party Data
 
@@ -228,5 +279,6 @@ bundled.
 
 ## License
 
-This is a private repository and intentionally has no project-level open-source
-LICENSE in this release. Third-party notices remain separate and accurate.
+The project code is available under the [MIT License](LICENSE).
+Third-party data, dependencies and fonts retain their own terms.
+See [third-party notices](THIRD_PARTY_NOTICES.md) before redistributing data or artwork.
