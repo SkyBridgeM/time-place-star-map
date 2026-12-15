@@ -41,6 +41,8 @@ From left to right, **Museum** pairs the sky with constellation engravings. **Ed
 
 ## 01 &nbsp; Launch the web studio
 
+On minimal Debian/Ubuntu systems, install the Skia runtime libraries and fonts with `sudo apt-get install libegl1 libgl1 libfontconfig1 fonts-dejavu-core fonts-noto-cjk`.
+
 Install Python 3.12–3.14, unzip the source and open the project folder. Stay online during setup and the first render to download dependencies and astronomy data.
 
 | System | Set up once | Start the studio |

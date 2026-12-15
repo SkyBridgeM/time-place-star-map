@@ -18,6 +18,8 @@ Render the sky with the local Python generator. It shares the four Studio editio
 
 Choose the requested [edition and colours](references/design.md). Default to Museum, its original palette and A2 portrait. Omit unspecified personal text. Never add invented names or dedications. Use [print settings](references/print.md) for paper sizes and trim.
 
+On minimal Debian/Ubuntu systems, install the Skia runtime libraries and fonts with `sudo apt-get install libegl1 libgl1 libfontconfig1 fonts-dejavu-core fonts-noto-cjk`.
+
 Use an existing environment with the dependencies, or create a virtual environment with Python 3.12–3.14 and install `python -m pip install -r requirements.txt`. First render downloads and caches astronomy data. A local font covering the requested script is required.
 
 ```sh

@@ -41,6 +41,8 @@
 
 ## 01 &nbsp; 启动网页工作室
 
+精简版 Debian/Ubuntu 环境需先安装 Skia 运行库和字体，可运行 `sudo apt-get install libegl1 libgl1 libfontconfig1 fonts-dejavu-core fonts-noto-cjk`。
+
 安装 Python 3.12–3.14，解压源码后打开项目文件夹。首次安装和首次生成星图时请保持联网，程序需要下载依赖和天文数据。
 
 | 系统 | 首次安装 | 每次启动 |
