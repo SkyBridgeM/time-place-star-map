@@ -9,7 +9,7 @@ import pytest
 from time_place_star_map.engine import StarMapEngine
 
 pytest.importorskip("nicegui")
-from time_place_star_map import studio_api
+from time_place_star_map import render, studio_api
 
 
 @pytest.fixture
@@ -29,7 +29,7 @@ def api(monkeypatch):
             "message": message,
         }
 
-    monkeypatch.setattr(studio_api, "build", fake_build)
+    monkeypatch.setattr(render, "build", fake_build)
     return next(
         route.endpoint
         for route in app.routes
@@ -58,7 +58,7 @@ def test_studio_fold_requires_choice(api):
         assert obj["fold"] == fold
 
 
-@pytest.mark.parametrize("edition", studio_api.EDITIONS)
+@pytest.mark.parametrize("edition", render.EDITIONS)
 def test_studio_render_project(api, edition):
     e = dict(event(), time="22:00", display_place="纪念地")
     req = dict(event=e, edition=edition, heading="那一天", message="与你一起")
@@ -85,11 +85,42 @@ def test_artwork_assets_in_installation():
     root = Path(studio_api.__file__).parent / "studio"
     assert all(
         (root / name).is_file()
-        for name in ("index.html", "studio.css", "studio.js", "atlas.png")
+        for name in (
+            "index.html",
+            "studio.css",
+            "studio.js",
+            "renderer.js",
+            "design.json",
+            "atlas.png",
+        )
     )
 
 
-def test_import_legacy_project(api):
-    config = {"event": event(), "display_metadata": {"title": "纪念日", "custom_message": "相遇"}}
-    doc = {"format": "time-place-star-map", "version": "1.3.1", "config": config}
-    assert api("open", {"data": json.dumps(doc)}) == config
+@pytest.mark.parametrize("version", ["1.4.0", "1.4.1", "1.4.2"])
+def test_studio_project_import(api, version):
+    cfg = {
+        "event": event(),
+        "studio": {"edition": "archive"},
+        "display_metadata": {"title": "相遇"},
+    }
+    doc = {
+        "format": "time-place-star-map",
+        "version": version,
+        "schema_version": "1.4" if version == "1.4.2" else "1.3.0",
+        "config": cfg,
+    }
+    assert api("open", {"data": json.dumps(doc)}) == cfg
+
+
+def test_reject_non_studio_project(api):
+    assert api("open", {"data": json.dumps({"event": event()})}).status_code == 422
+
+
+@pytest.mark.parametrize("fmt", ["png", "pdf"])
+def test_gui_exports_use_file_renderer(api, fmt):
+    e = dict(event(), time="20:00")
+    response = api(
+        "export",
+        {"format": fmt, "project": {"event": e, "studio": {"edition": "archive"}}},
+    )
+    assert response.body.startswith(b"%PDF" if fmt == "pdf" else b"\x89PNG")

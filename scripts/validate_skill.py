@@ -9,6 +9,34 @@ import yaml
 
 ALLOWED_FRONTMATTER = {"name", "description", "license", "allowed-tools", "metadata"}
 
+
+# The file-only distribution deliberately omits the web server and test suite.
+SKILL_FILES = (
+    "SKILL.md",
+    "LICENSE",
+    "THIRD_PARTY_NOTICES.md",
+    "requirements.txt",
+    "requirements.lock",
+    "scripts/generate.py",
+    "scripts/validate_skill.py",
+    "time_place_star_map/__init__.py",
+    "time_place_star_map/astronomy.py",
+    "time_place_star_map/artwork.py",
+    "time_place_star_map/canvas.py",
+    "time_place_star_map/engine.py",
+    "time_place_star_map/errors.py",
+    "time_place_star_map/models.py",
+    "time_place_star_map/render.py",
+    "time_place_star_map/export.py",
+    "time_place_star_map/studio/atlas.png",
+    "time_place_star_map/studio/design.json",
+    "references/astronomy.md",
+    "references/design.md",
+    "references/print.md",
+    "examples/example-config.yaml",
+)
+
+
 def validate(path: Path) -> list[str]:
     errors = []
     skill = path / "SKILL.md"
@@ -41,32 +69,15 @@ def validate(path: Path) -> list[str]:
     if name and not re.fullmatch(r"[a-z0-9-]{1,64}", name):
         errors.append("name must be lower-case hyphen-case and <=64 chars")
 
-    required_files = [
-        "requirements.txt",
-        "requirements.lock",
-        "requirements-dev.txt",
-        "scripts/render_star_map.py",
-        "scripts/preflight.py",
-        "references/astronomy.md",
-        "references/design.md",
-        "references/print.md",
-        "assets/museum-style.yaml",
-        "examples/example-config.yaml",
-        "tests/test_core.py",
-    ]
-    for rel in required_files:
+    for rel in SKILL_FILES:
         if not (path / rel).exists():
             errors.append(f"Missing package file: {rel}")
 
-    requirements = path / "requirements.txt"
-    if requirements.exists() and not re.search(r"^pypdf==[^\n]+$", requirements.read_text(encoding="utf-8"), re.M):
-        errors.append("requirements.txt must pin pypdf for PDF MediaBox/TrimBox output")
-
-    renderer = path / "scripts" / "render_star_map.py"
-    if renderer.exists() and 'RENDERER_VERSION = "1.3.0"' not in renderer.read_text(encoding="utf-8"):
-        errors.append("renderer version must be 1.3.0")
+    if name != "time-place-star-map":
+        errors.append("Unexpected skill name")
 
     return errors
+
 
 def main() -> int:
     path = Path(sys.argv[1] if len(sys.argv) > 1 else ".").resolve()
@@ -78,6 +89,7 @@ def main() -> int:
         return 1
     print(f"Skill validation passed: {path}")
     return 0
+
 
 if __name__ == "__main__":
     raise SystemExit(main())

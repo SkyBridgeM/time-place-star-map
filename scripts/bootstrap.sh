@@ -22,9 +22,9 @@ fi
 
 python -m pip install --upgrade pip
 python -m pip install -r requirements.txt
-python scripts/preflight.py --config examples/example-config.yaml
+python scripts/validate_skill.py .
 
 echo
 echo "Environment ready."
 echo "Example render:"
-echo "  python scripts/render_star_map.py --config examples/example-config.yaml"
+echo "  python scripts/generate.py --config examples/example-config.yaml"

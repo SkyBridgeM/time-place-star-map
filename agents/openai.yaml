@@ -1,4 +1,0 @@
-interface:
-  display_name: "Time & Place Star Map"
-  short_description: "Print-ready astronomical commemorative star maps"
-  default_prompt: "Create a museum-style, astronomically grounded star map for a specific date, local time, and place."

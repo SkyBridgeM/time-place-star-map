@@ -44,7 +44,7 @@ image generation for this project. The Milky Way shading is procedural.
 
 Optional one-shot geocoding when only a place name is supplied.
 
-If the user/Codex already knows reliable latitude/longitude, prefer supplying them directly and skip external geocoding.
+Providing coordinates skips the external place search.
 
 This release calls the Nominatim place-name endpoint only; it does not bundle
 OpenStreetMap map tiles or display an OSM tile layer. Any use or redistribution
@@ -64,19 +64,8 @@ No font files are included or redistributed.
 font faces for text outlining. Font files remain on the user's system and are not downloaded,
 vendored, or redistributed by this package.
 
-## pypdf
+## Native file export
 
-The renderer uses the pinned `pypdf` package only after Matplotlib writes the
-vector PDF. It sets the PDF `MediaBox` and explicit `TrimBox` for bleed-aware
-print output; it does not rasterise the artwork. See `requirements.txt` for
-the exact version used by this Skill.
+Skia (through skia-python) draws the PNG and vector PDF. Pillow decodes texture layers. pypdf writes physical page and trim boxes and checks the resulting dimensions. These dependencies are installed from [requirements.txt](requirements.txt). See the [Skia license](https://skia.googlesource.com/skia/+/main/LICENSE) and the [skia-python project](https://github.com/kyamagu/skia-python).
 
-## Python dependencies
-
-The core runtime pins Skyfield, NumPy, pandas, Matplotlib, geopy,
-timezonefinder, tzdata, PyYAML, fontTools, and pypdf in `requirements.txt`.
-The optional local browser GUI adds NiceGUI (and its transitive web-server
-dependencies) through `requirements-gui.txt`; those packages are third-party
-software with their own licenses, independent of the MIT license for this project. `requirements.lock` records the core/test environment;
-NiceGUI is intentionally isolated as an optional layer so CLI/Skill users do
-not install it.
+The optional browser studio adds NiceGUI through `requirements-gui.txt` in the full repository. Each third-party package retains its own license.

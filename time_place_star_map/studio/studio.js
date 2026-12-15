@@ -1,47 +1,5 @@
 const $ = (id) => document.getElementById(id),
-  cv = document.querySelector("canvas"),
-  ctx = cv.getContext("2d");
-const editions = ["Museum", "Editorial", "Celestial", "Archive"];
-const originals = [
-  ["f6efdc", "183a30", "fff2ca", "162e24", "907243", "ffe6ac"],
-  ["fcf7ee", "ce331e", "fff9e8", "ce331e", "24201b", "fff7ed"],
-  ["061326", "24518d", "fffaea", "f6d7a1", "ffefd9", "b4e3ff"],
-  ["06282b", "06282b", "ebfff9", "e0f4e7", "ffb360", "7fc3bc"],
-];
-const paletteNames = ["原色", "松烟", "青花", "陶红", "葡萄酒", "黑白"];
-const palettes = [
-  ["faf4e2", "15392e", "fff7de", "20382b", "835b26", "e9d4a0"],
-  ["f3f4ef", "193765", "f0f8ff", "142848", "445593", "adc9eb"],
-  ["fff4e6", "ac402a", "fff7dc", "982b17", "342523", "f9c993"],
-  ["f4e8e6", "5f2239", "ffe8d8", "551c31", "6f4754", "e6afb4"],
-  ["ffffff", "181818", "ffffff", "121212", "313131", "cacaca"],
-];
-const dark = [
-  ["091c19", "226455", "fffae8", "efca85", "e2f3e8", "a4dcca"],
-  ["06142d", "265694", "f1faff", "e4ebff", "8fcfff", "99bbec"],
-  ["210e10", "a33e2d", "fff6ed", "ffc98f", "ffdfc5", "e5a68a"],
-  ["1e0e23", "702d57", "fff8e3", "fbd3af", "f9e6ee", "e6a1c8"],
-  ["101010", "515151", "ffffff", "f9f9f9", "e0e0e0", "a5a5a5"],
-];
-const labels = [
-  ["纸色", "星盘", "星点", "主标题与寄语", "坐标与外圈", "版画与网格"],
-  ["纸色", "星盘", "星点", "城市主标题", "正文", "连线"],
-  ["背景", "星空基色", "星点", "标题与地名", "寄语与行星", "光环与银河"],
-  ["纸色", "星盘", "星点", "标题与正文", "黄道与行星", "网格与刻度"],
-];
-const sizes = {
-  A4: [210, 297],
-  A3: [297, 420],
-  A2: [420, 594],
-  A1: [594, 841],
-  "20 × 30 cm": [200, 300],
-  "30 × 40 cm": [300, 400],
-  "40 × 50 cm": [400, 500],
-  "40 × 60 cm": [400, 600],
-  "50 × 70 cm": [500, 700],
-  "60 × 90 cm": [600, 900],
-  自定义尺寸: null,
-};
+  cv = document.querySelector("canvas");
 for (const [k, v] of Object.entries(sizes))
   $("size").add(
     new Option(
@@ -57,9 +15,8 @@ let id = 0,
   job = false;
 $("size").value = "A2";
 
-const rgb = (h) => [0, 2, 4].map((i) => parseInt(h.slice(i, i + 2), 16));
 function getPalette(n) {
-  return n ? (id >= 2 ? dark : palettes)[n - 1] : originals[id];
+  return editionPalette(id, n);
 }
 function ink(n) {
   return "#" + inks[id][n];
@@ -145,10 +102,10 @@ function dims() {
   return sizes[$("size").value] || [+$("w").value, +$("h").value];
 }
 function geometry() {
-  let [w, h] = dims(),
-    b = $("bleed").checked ? 3 : 0,
-    s = Math.min(w / 420, h / 594);
-  return { w, h, b, s, x: (w - 420 * s) / 2, y: (h - 594 * s) / 2 };
+  return printGeometry(...dims(), $("bleed").checked ? 3 : 0);
+}
+function renderer() {
+  return artworkRenderer(id, inks, art, geometry());
 }
 function contrast(a, b) {
   function L(h) {
@@ -215,130 +172,6 @@ editions.forEach((name, n) => {
   };
   $("editions").append(b);
 });
-const roles = [
-  {
-    "#183a30": 1,
-    "#12382d": 1,
-    "#fff2ca": 2,
-    "#162e24": 3,
-    "#907243": 4,
-    "#faf1d9": 2,
-    "#ead5a4": 5,
-    "#e9d5ab": 5,
-    "#f3d192": 5,
-  },
-  { "#ce331e": 1, "#fff9e8": 2, "#fff7e4": 2, "#24201b": 4, "#fff7ed": 5 },
-  {
-    "#fffaea": 2,
-    "#ffe4b5": 2,
-    "#f6d7a1": 3,
-    "#ffefd9": 4,
-    "#ffdc99": 4,
-    "#b4e3ff": 5,
-  },
-  {
-    "#ebfff9": 2,
-    "#e0f4e7": 3,
-    "#ffb15e": 4,
-    "#ffb360": 4,
-    "#7fc3bc": 5,
-    "#a0dad5": 5,
-  },
-];
-function color(t, c) {
-  let r = roles[id][c[0]];
-  if (id === 1 && r === 1 && !t[3]) r = 3;
-  if (id === 0 && r === 1 && t.low > 430 && inks[id][3] !== originals[id][3])
-    return ink(3);
-  if (inks[id][r] === originals[id][r]) return c[0];
-  return ink(r);
-}
-function bitmap(t, full) {
-  let key = inks[id].join() + full;
-  if (key === t.key) return t.bitmap;
-  let el = document.createElement("canvas"),
-    w = (el.width = full ? t.im.width : Math.min(t.im.width, 1200)),
-    h = (el.height = Math.round((w * t.im.height) / t.im.width));
-  let c = el.getContext("2d");
-  c.drawImage(t.im, 0, 0, w, h);
-  let sky = rgb(inks[id][1]),
-    accent = rgb(inks[id][5]),
-    bg = rgb(inks[id][0]);
-  let data = c.getImageData(0, 0, w, h),
-    a = data.data;
-  if (id === 0) {
-    for (let j = 0; j < a.length; j += 4) {
-      a[j + 3] = a[j];
-      for (let k = 0; k < 3; k++) a[j + k] = accent[k];
-    }
-  } else {
-    let same = inks[id].every(
-      (v, i) => ![0, 1, 5].includes(i) || v === originals[id][i],
-    );
-    const delta = sky.map((v, k) => v - [36, 81, 141][k]),
-      hi = accent.map((v, k) => v - [180, 227, 255][k]),
-      base = bg.map((v, k) => v - [6, 19, 38][k]);
-    for (let j = 0; j < a.length; j += 4) {
-      const x = (((j / 4) % w) + 0.5) / w - 0.5,
-        y = (Math.floor(j / 4 / w) + 0.5) / h - 0.5,
-        r = x * x + y * y;
-      if (r > 0.244) {
-        for (let k = 0; k < 3; k++) a[j + k] = bg[k];
-        continue;
-      }
-      if (same) continue;
-      let l = Math.max(0, Math.min(1, (a[j + 1] - 19) / 62)),
-        p = Math.min(1, Math.max(0, (a[j + 1] - 81) / 140));
-      let outer = r > 0.1927;
-      for (let k = 0; k < 3; k++)
-        a[j + k] += outer
-          ? base[k] * (1 - l) + hi[k] * l
-          : delta[k] * (0.55 + 0.45 * l) * (1 - p) + hi[k] * p;
-    }
-  }
-  c.putImageData(data, 0, 0);
-  t.key = key;
-  t.bitmap = el;
-  return el;
-}
-function scene(out, full) {
-  const { x, y, s } = geometry(),
-    sx = 1 / s;
-  if (id === 3) out.circle(210, 253, 172, ink(1), 1);
-  for (let t of art) {
-    if (t[0] === "dot") {
-      out.circle(
-        t[1],
-        t[2],
-        Math.max(t[3], 0.09 * sx),
-        color(t, t[4]),
-        t[4][1],
-      );
-      continue;
-    }
-    if (t[0] === "img") {
-      out.image(t, bitmap(t, full));
-      continue;
-    }
-    let [_, d, fill, edge, lw] = t;
-    let dy = 0;
-    if (
-      y > 0 &&
-      ((!edge && fill && t[5] === 20) || (edge && t[5] === 8 && +t.low > 450))
-    ) {
-      let n = +t.low;
-      if (n < [44, 136, 41, 54][id]) dy = (-0.55 * y) / s;
-      if (n > [438, 537, 449, 455][id]) dy = (0.55 * y) / s;
-    }
-    out.path(
-      t,
-      fill && [color(t, fill), fill[1]],
-      edge && [color(t, edge), edge[1]],
-      Math.max(lw, 0.115 * sx),
-      dy,
-    );
-  }
-}
 let pending = 0;
 function render() {
   if (!check() || !art) {
@@ -351,233 +184,12 @@ function render() {
 }
 function draw() {
   if (!art || !check()) return;
-  let { x, y, s, w, h } = geometry(),
+  let { w, h } = geometry(),
     box = $("stage"),
     scale = Math.min((box.clientWidth - 32) / w, (box.clientHeight - 36) / h);
   cv.style.width = w * scale + "px";
   cv.style.height = h * scale + "px";
-  cv.width = Math.round((2400 * w) / h);
-  cv.height = 2400;
-  let z = cv.height / h;
-  ctx.fillStyle = ink(0);
-  ctx.fillRect(0, 0, cv.width, cv.height);
-  ctx.setTransform(z * s, 0, 0, z * s, z * x, z * y);
-  scene(
-    {
-      circle(x, y, r, col, a) {
-        ctx.beginPath();
-        ctx.arc(x, y, r, 0, Math.PI * 2);
-        ctx.fillStyle = col;
-        ctx.globalAlpha = a;
-        ctx.fill();
-      },
-      image(t, img) {
-        ctx.globalAlpha = 1;
-        ctx.drawImage(img, t[1], t[2], t[3], t[4]);
-      },
-      path(t, f, e, l, dy) {
-        if (dy) ctx.translate(0, dy);
-        if (f) {
-          ctx.fillStyle = f[0];
-          ctx.globalAlpha = f[1];
-          ctx.fill(t.shape);
-        }
-        if (e) {
-          ctx.lineWidth = l;
-          ctx.strokeStyle = e[0];
-          ctx.globalAlpha = e[1];
-          ctx.stroke(t.shape);
-        }
-        if (dy) ctx.translate(0, -dy);
-      },
-    },
-    false,
-  );
-}
-const enc = new TextEncoder(),
-  bytes = (s) => enc.encode(s),
-  num = (n) => String(+n.toFixed(5));
-function pdf() {
-  const { w, h, s, x, y, b } = geometry(),
-    u = 72 / 25.4,
-    W = (w + 2 * b) * u,
-    H = (h + 2 * b) * u;
-  const colors = (h) =>
-    rgb(h.slice(1))
-      .map((v) => num(v / 255))
-      .join(" ");
-  let objs = [null, null, null, null],
-    alphas = new Map(),
-    pics = [],
-    cmd = [];
-  function alpha(a) {
-    let n = Math.round(a * 100);
-    if (!alphas.has(n)) {
-      alphas.set(n, objs.length);
-      objs.push(
-        "<< /Type /ExtGState /ca " + n / 100 + " /CA " + n / 100 + " >>",
-      );
-    }
-    return "/a" + n + " gs ";
-  }
-  function paint(col, a, stroke = false) {
-    return alpha(a) + colors(col) + (stroke ? " RG " : " rg ");
-  }
-  cmd.push(
-    paint(ink(0), 1) + "0 0 " + num(W) + " " + num(H) + " re f",
-    num(s * u) +
-      " 0 0 " +
-      num(-s * u) +
-      " " +
-      num((x + b) * u) +
-      " " +
-      num(H - (y + b) * u) +
-      " cm",
-  );
-  scene(
-    {
-      circle(x, y, r, col, a) {
-        let k = r * 0.55228475;
-        const p = (...vs) => vs.map(num).join(" ");
-        cmd.push(
-          paint(col, a) +
-            p(x + r, y) +
-            " m " +
-            p(x + r, y + k, x + k, y + r, x, y + r) +
-            " c " +
-            p(x - k, y + r, x - r, y + k, x - r, y) +
-            " c " +
-            p(x - r, y - k, x - k, y - r, x, y - r) +
-            " c " +
-            p(x + k, y - r, x + r, y - k, x + r, y) +
-            " c f",
-        );
-      },
-      path(t, f, e, l, dy) {
-        if (!t.ops)
-          t.ops = t[1].replace(
-            /([MLCZ])([^MLCZ]*)/g,
-            (_, k, v) => v + " " + { M: "m", L: "l", C: "c", Z: "h" }[k] + " ",
-          );
-        if (dy) cmd.push("q 1 0 0 1 0 " + num(dy) + " cm");
-        if (f) cmd.push(paint(...f) + t.ops + "f");
-        if (e) cmd.push(paint(...e, true) + num(l) + " w " + t.ops + "S");
-        if (dy) cmd.push("Q");
-      },
-      image(t, img) {
-        let mask = "",
-          key = "/im" + pics.length;
-        if (id === 0) {
-          const px = img
-              .getContext("2d")
-              .getImageData(0, 0, img.width, img.height).data,
-            opacity = new Uint8Array(px.length / 4);
-          for (let j = 0; j < opacity.length; j++) opacity[j] = px[4 * j + 3];
-          mask = " /SMask " + objs.length + " 0 R ";
-          objs.push([
-            bytes(
-              "<< /Type /XObject /Subtype /Image /Width " +
-                img.width +
-                " /Height " +
-                img.height +
-                " /ColorSpace /DeviceGray /BitsPerComponent 8 /Length " +
-                opacity.length +
-                " >>\nstream\n",
-            ),
-            opacity,
-            bytes("\nendstream"),
-          ]);
-          const solid = document.createElement("canvas");
-          solid.width = img.width;
-          solid.height = img.height;
-          let g = solid.getContext("2d");
-          g.fillStyle = ink(5);
-          g.fillRect(0, 0, img.width, img.height);
-          img = solid;
-        }
-        let data = Uint8Array.from(
-          atob(img.toDataURL("image/jpeg", 0.98).split(",")[1]),
-          (c) => c.charCodeAt(0),
-        );
-        pics.push(key + " " + objs.length + " 0 R");
-        objs.push([
-          bytes(
-            "<< /Type /XObject /Subtype /Image /Width " +
-              img.width +
-              " /Height " +
-              img.height +
-              " /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode " +
-              mask +
-              " /Length " +
-              data.length +
-              " >>\nstream\n",
-          ),
-          data,
-          bytes("\nendstream"),
-        ]);
-        cmd.push(
-          "q " +
-            alpha(1) +
-            [t[3], 0, 0, -t[4], t[1], t[2] + t[4]].map(num).join(" ") +
-            " cm " +
-            key +
-            " Do Q",
-        );
-      },
-    },
-    true,
-  );
-  let stream = cmd.join("\n"),
-    extent = "[0 0 " + num(W) + " " + num(H) + "]",
-    trim = "[" + [b * u, b * u, W - b * u, H - b * u].map(num).join(" ") + "]";
-  objs[1] =
-    "<< /Type /Catalog /Pages 2 0 R /ViewerPreferences << /PrintScaling /None >> >>";
-  objs[2] = "<< /Type /Pages /Kids [3 0 R] /Count 1 >>";
-  objs[3] =
-    "<< /Type /Page /Parent 2 0 R /MediaBox " +
-    extent +
-    " /TrimBox " +
-    trim +
-    " /BleedBox " +
-    extent +
-    " /Resources << /ExtGState << " +
-    [...alphas].map(([a, n]) => "/a" + a + " " + n + " 0 R").join(" ") +
-    " >> /XObject << " +
-    pics.join(" ") +
-    " >> >> /Contents " +
-    objs.length +
-    " 0 R >>";
-  objs.push(
-    "<< /Length " + stream.length + " >>\nstream\n" + stream + "\nendstream",
-  );
-  let parts = [],
-    length = 0,
-    xref = ["0000000000 65535 f "];
-  function push(s) {
-    if (typeof s === "string") s = bytes(s);
-    parts.push(s);
-    length += s.length;
-  }
-  push("%PDF-1.5\n%âãÏÓ\n");
-  for (let n = 1; n < objs.length; n++) {
-    xref.push(String(length).padStart(10, "0") + " 00000 n ");
-    push(n + " 0 obj\n");
-    if (Array.isArray(objs[n])) objs[n].forEach(push);
-    else push(objs[n]);
-    push("\nendobj\n");
-  }
-  push(
-    "xref\n0 " +
-      objs.length +
-      "\n" +
-      xref.join("\n") +
-      "\ntrailer\n<< /Size " +
-      objs.length +
-      " /Root 1 0 R >>\nstartxref\n" +
-      length +
-      "\n%%EOF\n",
-  );
-  return new Blob(parts, { type: "application/pdf" });
+  renderer().paint(cv, 2400);
 }
 function zoom() {
   let on = $("stage").classList.toggle("zoom");
@@ -732,6 +344,7 @@ async function api(operation, payload) {
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(payload),
   });
+  if (operation === "export" && res.ok) return res.blob();
   if (!res.headers.get("content-type")?.includes("json"))
     throw new Error("服务暂时不可用，请检查本地程序。");
   const obj = await res.json();
@@ -827,18 +440,7 @@ async function load(n) {
       $("notice").textContent = "这个时间出现两次，请选择对应的 UTC 偏移。";
       return;
     }
-    for (let t of answer.items) {
-      if (t[0] === "path") {
-        t.shape = new Path2D(t[1]);
-        t.low = t[1].match(/^M[^ ]+ ([0-9.-]+)/)?.[1];
-      }
-      if (t[0] === "img") {
-        let im = new Image();
-        im.src = t[5];
-        await im.decode();
-        t.im = im;
-      }
-    }
+    await prepare(answer.items);
     if (seq !== serial) return;
     art = answer.items;
     offset = answer.offset;
@@ -852,7 +454,7 @@ async function load(n) {
       answer.stars.toLocaleString() +
       " 颗恒星 · " +
       ($("format").value === "PNG"
-        ? "长边 2400 px · 无出血"
+        ? "长边 4000 px · 无出血"
         : "RGB · 预览为裁切后的画面");
     $("notice").textContent = "";
     $("generate").hidden = true;
@@ -941,13 +543,6 @@ $("file").onchange = async () => {
   try {
     if (file.size > 1000000) throw Error("项目文件过大。");
     const c = await api("open", { data: await file.text() });
-    if (
-      !c.studio &&
-      !confirm(
-        "这是旧版项目。导入时间、地点和文字并套用工作室设计？原文件将保持不变。",
-      )
-    )
-      return;
     if (confirmReset()) restore(c);
   } catch (e) {
     toast(e.message);
@@ -965,29 +560,20 @@ function fileName() {
     editions[id]
   );
 }
-function download(blob, suffix) {
+function download(blob, suffix, name = fileName()) {
   let link = document.createElement("a");
   link.href = URL.createObjectURL(blob);
-  link.download = fileName() + suffix;
+  link.download = name + suffix;
   link.click();
   setTimeout(() => URL.revokeObjectURL(link.href), 60000);
 }
-$("project").onclick = () => {
-  if (!picker.validate()) {
-    tab("moment");
-    toast($("momentError").textContent);
-    return;
-  }
-  if (!check()) {
-    toast("请先修正尺寸。");
-    return;
-  }
+function projectDocument() {
   const { event, heading, message, edition, options } = payload(),
     { w, h, b } = geometry();
-  let doc = {
+  return {
     format: "time-place-star-map",
-    version: "1.4.1",
-    schema_version: "1.3.0",
+    version: "1.4.2",
+    schema_version: "1.4",
     config: {
       event,
       display_metadata: { title: heading, custom_message: message },
@@ -1002,6 +588,18 @@ $("project").onclick = () => {
       studio: { edition, inks, options },
     },
   };
+}
+$("project").onclick = () => {
+  if (!picker.validate()) {
+    tab("moment");
+    toast($("momentError").textContent);
+    return;
+  }
+  if (!check()) {
+    toast("请先修正尺寸。");
+    return;
+  }
+  const doc = projectDocument();
   download(
     new Blob([JSON.stringify(doc, null, 2)], {
       type: "application/octet-stream",
@@ -1017,84 +615,6 @@ window.onbeforeunload = (e) => {
     e.returnValue = "";
   }
 };
-function svg() {
-  const { w, h, b, s, x, y } = geometry();
-  const body = [
-    '<svg xmlns="http://www.w3.org/2000/svg" width="' +
-      (w + 2 * b) +
-      'mm" height="' +
-      (h + 2 * b) +
-      'mm" viewBox="0 0 ' +
-      (w + 2 * b) +
-      " " +
-      (h + 2 * b) +
-      '"><rect width="100%" height="100%" fill="' +
-      ink(0) +
-      '"/><g transform="translate(' +
-      (x + b) +
-      " " +
-      (y + b) +
-      ") scale(" +
-      s +
-      ')">',
-  ];
-  scene(
-    {
-      circle(x, y, r, c, a) {
-        body.push(
-          '<circle cx="' +
-            x +
-            '" cy="' +
-            y +
-            '" r="' +
-            r +
-            '" fill="' +
-            c +
-            '" opacity="' +
-            a +
-            '"/>',
-        );
-      },
-      path(t, f, e, l, dy) {
-        body.push(
-          '<path d="' +
-            t[1] +
-            '" transform="translate(0 ' +
-            dy +
-            ')" fill="' +
-            (f?.[0] || "none") +
-            '" fill-opacity="' +
-            (f?.[1] ?? 1) +
-            '" stroke="' +
-            (e?.[0] || "none") +
-            '" stroke-width="' +
-            l +
-            '" stroke-opacity="' +
-            (e?.[1] ?? 1) +
-            '"/>',
-        );
-      },
-      image(t, img) {
-        body.push(
-          '<image x="' +
-            t[1] +
-            '" y="' +
-            t[2] +
-            '" width="' +
-            t[3] +
-            '" height="' +
-            t[4] +
-            '" href="' +
-            img.toDataURL(id === 0 ? "image/png" : "image/jpeg", 0.98) +
-            '"/>',
-        );
-      },
-    },
-    true,
-  );
-  body.push("</g></svg>");
-  return new Blob(body, { type: "image/svg+xml" });
-}
 function buttonText() {
   return "导出 " + $("format").value + "　↓";
 }
@@ -1102,7 +622,7 @@ $("format").onchange = () => {
   $("save").textContent = buttonText();
   $("hint").textContent =
     $("format").value === "PNG"
-      ? "长边 2400 px · 无出血"
+      ? "长边 4000 px · 无出血"
       : "RGB · 预览为裁切后的画面";
 };
 $("save").onclick = async () => {
@@ -1119,10 +639,15 @@ $("save").onclick = async () => {
         ($("bleed").checked && fmt !== "PNG" ? "-bleed3" : "") +
         "." +
         fmt.toLowerCase();
-    if (fmt === "PNG") {
-      draw();
-      download(await new Promise((r) => cv.toBlob(r)), suffix);
-    } else download(fmt === "PDF" ? pdf() : svg(), suffix);
+    if (fmt === "SVG") download(renderer().svg(), suffix);
+    else {
+      const name = fileName();
+      const file = await api("export", {
+        format: fmt.toLowerCase(),
+        project: projectDocument(),
+      });
+      download(file, suffix, name);
+    }
   } catch (e) {
     toast("导出失败：" + e.message);
   } finally {

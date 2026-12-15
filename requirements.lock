@@ -31,3 +31,5 @@ skyfield==1.55
 timezonefinder-data==1.2026.3
 timezonefinder==8.3.0
 tzdata==2026.3
+pybind11==3.1.0
+skia-python==144.1

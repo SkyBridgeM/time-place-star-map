@@ -21,8 +21,9 @@ from matplotlib.path import Path as MPath
 from matplotlib.textpath import TextPath
 from matplotlib.transforms import Affine2D
 from PIL import Image
+from skyfield.api import Star, wgs84
 
-from scripts import render_star_map as r
+from . import astronomy as r
 
 
 def paint(c):
@@ -192,7 +193,7 @@ def build(event, edition, heading, message, options):
     loader = r.Loader(str(cache / "skyfield"))
     eph, _, eph_name = r.choose_ephemeris({}, ev, loader)
     stars, _ = r.safe_star_dataframe(loader)
-    obs = (eph["earth"] + r.wgs84.latlon(lat, lon)).at(
+    obs = (eph["earth"] + wgs84.latlon(lat, lon)).at(
         loader.timescale().from_datetime(ev.utc_dt)
     )
 
@@ -201,7 +202,7 @@ def build(event, edition, heading, message, options):
         x, y, _ = r.sky_project(alt.degrees, az.degrees)
         return x, -y, alt.degrees
 
-    stars["x"], stars["y"], stars["alt"] = project(r.Star.from_dataframe(stars))
+    stars["x"], stars["y"], stars["alt"] = project(Star.from_dataframe(stars))
     sel = stars[(stars.alt >= 0) & (stars.magnitude <= 6.5)].sort_values(
         "magnitude", ascending=False
     )
@@ -530,7 +531,15 @@ def build(event, edition, heading, message, options):
         red = "#ce331e"
         ink = "#24201b"
         title(headline, 379, red, "D")
-        txt(19, 119, place, 15, ink, "B", "left")
+        txt(
+            19,
+            119,
+            place if headline.casefold() != place.casefold() else "CELESTIAL ATLAS",
+            15,
+            ink,
+            "B",
+            "left",
+        )
         txt(19, 131, "NIGHT SKY", 5.2, ink, "H", "left", 0.8)
         txt(401, 119, dt.strftime("%d.%m.%Y"), 9.6, ink, "H", "right")
         txt(401, 131, time + "  " + offset, 5.6, ink, "h", "right", 0.45)
@@ -618,7 +627,17 @@ def build(event, edition, heading, message, options):
         a = "#ffb360"
         g = "#7fc3bc"
         txt(20, 32, headline.upper(), 17, fg, "b", "left")
-        txt(21, 48, place if heading else "STAR ATLAS", 7.2, fg, "c", "left")
+        txt(
+            21,
+            48,
+            place
+            if heading and heading.casefold() != place.casefold()
+            else "STAR ATLAS",
+            7.2,
+            fg,
+            "c",
+            "left",
+        )
         txt(400, 29, dt.strftime("%Y.%m.%d"), 8, a, "m", "right")
         txt(400, 46, time + "  " + offset, 6, fg, "m", "right")
         y = 253
@@ -645,7 +664,7 @@ def build(event, edition, heading, message, options):
         )
         ra = np.arctan2(xyz[1], xyz[0]) * 12 / pi
         dec = np.arcsin(xyz[2]) * 180 / pi
-        x, h, alt = project(r.Star(ra_hours=ra, dec_degrees=dec))
+        x, h, alt = project(Star(ra_hours=ra, dec_degrees=dec))
         ax.plot(
             210 + R * x,
             np.where(alt >= 0, y + R * h, np.nan),

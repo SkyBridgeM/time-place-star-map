@@ -28,6 +28,8 @@ GUI_DEPENDENCIES: tuple[tuple[str, str], ...] = (
     ("timezonefinder", "timezonefinder"),
     ("fontTools", "fonttools"),
     ("pypdf", "pypdf"),
+    ("skia", "skia-python"),
+    ("PIL", "Pillow"),
 )
 
 

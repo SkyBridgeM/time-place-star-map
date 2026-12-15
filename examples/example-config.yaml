@@ -1,62 +1,17 @@
 event:
-  date: "2026-01-01"
-  time: "22:00"
-  place: "Greenwich, London, United Kingdom"
-
-  # Optional: fill these to skip external geocoding.
-  latitude: 51.4769
-  longitude: -0.0005
-  timezone: "Europe/London"
-
-  # Required only for an ambiguous DST local clock time. Use 0 or 1.
-  # fold: 0
-  # Optional consistency check, e.g. "+00:00".
-  # utc_offset: "+00:00"
-
-  # What should be printed. Defaults to `place`.
-  display_place: "Greenwich, London"
-
-  # exact | approximate
-  time_precision: "exact"
-
-# framed | minimal | archive
-style_preset: framed
-
+  date: "2024-01-01"
+  time: "20:00"
+  place: Shanghai
+  latitude: 31.23
+  longitude: 121.47
+  timezone: Asia/Shanghai
+studio:
+  edition: museum
+  palette: original
+  options: {lines: true, labels: true, engravings: true, moon: true, sun: false}
 display_metadata:
-  title: "NIGHT SKY"
-
-  # null means there is no custom-message block at all.
-  # Never put a placeholder here.
-  custom_message: null
-
-  show_location: true
-  show_date: true
-  show_time: true
-  show_coordinates: false
-  show_timezone: false
-  show_cardinal_directions: false
-
+  title: Shanghai
+  custom_message: ""
 print:
-  paper_size: "A2"
-  orientation: "portrait"
-  dpi: 300
+  paper_size: A2
   bleed_mm: 0
-  crop_marks: false
-
-  # For a custom portrait poster, use `paper_size: custom` and provide the
-  # finished trim dimensions in millimetres.  Supported ratio: 0.60–0.80.
-  # width_mm: 500
-  # height_mm: 700
-
-output:
-  directory: "../output"
-
-# Legacy `poster` fields remain accepted for backwards compatibility, but new
-# requests should use the structured sections above.
-
-data:
-  # Optional override. If omitted, public data is cached under the user's cache directory.
-  cache_directory: null
-
-  # Optional local JPL .bsp path for an unusual date/range.
-  ephemeris_path: null

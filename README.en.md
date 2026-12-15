@@ -21,6 +21,7 @@
 <p align="center">
   <a href="https://github.com/SkyBridgeM/time-place-star-map/archive/refs/heads/main.zip"><strong>↓ Download ZIP</strong></a> &nbsp; · &nbsp;
   <a href="#start">Quick start</a> &nbsp; · &nbsp;
+  <a href="#skill">Agent Skill</a> &nbsp; · &nbsp;
   <a href="#studio">Make a map</a> &nbsp; · &nbsp;
   <a href="#print">Print guide</a> &nbsp; · &nbsp;
   <a href="CHANGELOG.md">Changelog</a>
@@ -38,7 +39,7 @@ From left to right, **Museum** pairs the sky with constellation engravings. **Ed
 
 <a id="start"></a>
 
-## 01 &nbsp; Run locally
+## 01 &nbsp; Launch the web studio
 
 Install Python 3.12–3.14, unzip the source and open the project folder. Stay online during setup and the first render to download dependencies and astronomy data.
 
@@ -73,9 +74,28 @@ The interface is in Chinese. The studio opens with an editable Shanghai example.
 | --- | --- | --- |
 | Printing | PDF | Confirm the finished size. Check **四周预留裁切边 3 mm** if your printer requires 3 mm bleed on all sides |
 | Further design work | SVG | Type is outlined. Engravings and the Milky Way texture are raster elements. Optional 3 mm bleed |
-| Sharing | PNG | Trimmed image, 2400 pixels on the long edge |
+| Sharing | PNG | Trimmed image, 4000 pixels on the long edge |
 
 The studio exports in RGB. An A2 print measures 420 × 594 mm after trimming. With 3 mm bleed on each side, the document measures 426 × 600 mm. The preview always shows the trimmed composition.
+
+<a id="skill"></a>
+
+## 04 &nbsp; Agent Skill
+
+**Generate a finished print without running a browser or web server.** Place the complete `time-place-star-map` folder in your agent’s skills directory or ask it to read [SKILL.md](SKILL.md) in your workspace. The host needs local Python execution and file delivery.
+
+> Make an A3 print PDF of the sky over Shanghai at 8 pm on 1 January 2024. Use a deep blue Milky Way design.
+
+Activate a Python 3.12–3.14 virtual environment in the repository root. Install the dependencies once and try the [sample configuration](examples/example-config.yaml).
+
+```sh
+python -m pip install -r requirements.txt
+python scripts/generate.py --config examples/example-config.yaml --output output/Shanghai
+```
+
+The command writes only `output/Shanghai.png`. Add `--format pdf` for print or `--format both` for both files. You can also pass a saved Studio `.starmap` project to `--config`. Use a fresh output name for each run. The first render downloads astronomy data. If upgrading Studio, rerun the setup script to update dependencies.
+
+[Layouts and inks](references/design.md) · [Location and time](references/astronomy.md) · [Print sizes](references/print.md)
 
 ---
 
@@ -87,21 +107,6 @@ The studio exports in RGB. An A2 print measures 420 × 594 mm after trimming. Wi
 The renderer uses Skyfield, JPL ephemerides and the Hipparcos catalogue to calculate star positions. Daytime maps still show stars above the geometric horizon. The calculation excludes the effects of daylight, weather, terrain and light pollution on visibility. Constellation engravings and the Milky Way texture are decorative.
 
 Astronomy data is cached locally. A place search sends the query to the Nominatim geocoding service. To skip that request, enter coordinates and an IANA time zone such as `Asia/Shanghai` manually. The studio listens on `127.0.0.1` by default. Keep it off the public internet.
-
-</details>
-
-<details>
-<summary><strong>Command line, Python API and Codex</strong></summary>
-
-Activate a Python virtual environment in the project root. Check the output path in the [example configuration](examples/example-config.yaml) before running these commands. The example writes to `output/`.
-
-```bash
-python -m pip install -r requirements.txt
-python scripts/preflight.py --config examples/example-config.yaml
-python scripts/render_star_map.py --config examples/example-config.yaml
-```
-
-The CLI and Python API have their own presets called `framed`, `minimal` and `archive`. For Codex, see the [run guide](RUN_WITH_CODEX.md) and [skill instructions](SKILL.md).
 
 </details>
 

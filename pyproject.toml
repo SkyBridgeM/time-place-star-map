@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "time-place-star-map"
-version = "1.4.1"
+version = "1.4.2"
 description = "Deterministic, print-first commemorative star maps with a local GUI"
 requires-python = ">=3.12"
 readme = "README.md"
@@ -20,6 +20,8 @@ dependencies = [
   "PyYAML==6.0.3",
   "fonttools==4.63.0",
   "pypdf==6.16.2",
+  "skia-python==144.1",
+  "pillow==12.3.0",
 ]
 
 [project.optional-dependencies]
@@ -28,16 +30,11 @@ dev = ["pytest==9.1.1"]
 
 [project.scripts]
 time-place-star-map = "app:main"
+star-map = "scripts.generate:main"
 
 [tool.setuptools]
-packages = ["time_place_star_map", "scripts", "time_place_star_map.assets", "time_place_star_map.examples"]
+packages = ["time_place_star_map", "scripts"]
 py-modules = ["app"]
 
-[tool.setuptools.package-dir]
-"time_place_star_map.assets" = "assets"
-"time_place_star_map.examples" = "examples"
-
 [tool.setuptools.package-data]
-"time_place_star_map" = ["studio/*.html", "studio/*.css", "studio/*.js", "studio/*.png"]
-"time_place_star_map.assets" = ["*.yaml"]
-"time_place_star_map.examples" = ["example-config.yaml"]
+"time_place_star_map" = ["studio/*.html", "studio/*.css", "studio/*.js", "studio/*.png", "studio/*.json"]

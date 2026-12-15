@@ -52,18 +52,20 @@ def test_remote_host_guard_classifies_loopback_only() -> None:
     assert not is_loopback_host("192.168.1.20")
 
 
-def test_application_version_moves_without_changing_renderer_schema() -> None:
-    from scripts import render_star_map as renderer
-    from time_place_star_map import __version__
-    from time_place_star_map.engine import PROJECT_VERSION
-    from time_place_star_map.models import ProjectDocument
+def test_application_version():
+    import tomllib
 
-    assert __version__ == "1.4.1"
-    assert PROJECT_VERSION == "1.4.1"
-    assert ProjectDocument(config={}).version == "1.4.1"
-    assert ProjectDocument(config={}).schema_version == "1.3.0"
-    assert renderer.RENDERER_VERSION == "1.3.0"
-    assert renderer.SCHEMA_VERSION == "1.3.0"
+    from time_place_star_map import __version__
+
+    root = Path(__file__).resolve().parents[1]
+    assert (
+        tomllib.loads((root / "pyproject.toml").read_text())["project"]["version"]
+        == __version__
+    )
+    assert (
+        f'version: "{__version__}"'
+        in (root / "time_place_star_map/studio/studio.js").read_text()
+    )
 
 
 def test_launcher_handles_ctrl_c_without_traceback(monkeypatch, capsys) -> None:
