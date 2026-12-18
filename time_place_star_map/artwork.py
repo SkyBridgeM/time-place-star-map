@@ -293,23 +293,28 @@ def balanced_lines(text, font, count):
 
 def fit_lettering(text, font, preferred, width, rows=1, track=0, box=None):
     # A2 design units. Final 8 pt check uses the actual trim scale, excluding bleed.
-    if track:
+    manual = text.split("\n") if "\n" in text else None
+    if manual and len(manual) > 3:
+        raise ValueError("寄语最多 3 行，请减少换行。")
+    if track and not manual:
         ink = sum(tracked_widths(text, font, preferred))
         gap = max(0, min(track, (width - ink) / max(1, len(text) - 1)))
         if gap:
             return [text], preferred, gap
     best = None
-    for count in range(1, min(rows, len(text)) + 1):
-        lines = [text] if count == 1 else balanced_lines(text, font, count)
-        if any(not line.strip() for line in lines):
+    counts = (len(manual),) if manual else range(1, min(rows, len(text)) + 1)
+    for count in counts:
+        lines = manual or ([text] if count == 1 else balanced_lines(text, font, count))
+        if not manual and any(not line.strip() for line in lines):
             continue
-        bounds = [text_bounds(line, font) for line in lines]
-        size = min(preferred, width / max(0.01, *(b.width for b in bounds)))
+        # Empty manual lines reserve a baseline but have no ink bounds.
+        bounds = [text_bounds(line, font) for line in lines if line.strip()]
+        widest = max((b.width for b in bounds), default=0)
+        size = min(preferred, width / max(0.01, widest))
         if box or count > 1:
             height = box[1] - box[0] if box else 32
-            size = min(
-                size, height / (max(b.height for b in bounds) + 1.3 * (count - 1))
-            )
+            tallest = max((b.height for b in bounds), default=0)
+            size = min(size, height / (tallest + 1.3 * (count - 1)))
         if best is None or size > best[1]:
             best = (lines, size, 0)
         if size >= min(preferred, 8.5):
@@ -552,7 +557,7 @@ def positioned_text(x, s, sz, font, align, track):
 def lettering_layers(ev, edition, heading, message, lang="classic", font_style="default"):
     place = ev.display_place
     headline = heading or place
-    msg = message.strip()
+    msg = message if "\n" in message else message.strip()
     items = []
 
     def txt(x, y, s, sz, col, font="h", align="center", track=0):
@@ -587,6 +592,9 @@ def lettering_layers(ev, edition, heading, message, lang="classic", font_style="
             middle = sum(box) / 2 if box else y - sz * 0.34
             y = middle - (len(lines) - 1) * size * 0.65
         for line in lines:
+            if not line.strip():
+                y += size * 1.3
+                continue
             baseline = y
             if box or len(lines) > 1:
                 bounds = text_bounds(line, font)

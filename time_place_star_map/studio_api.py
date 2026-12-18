@@ -40,6 +40,7 @@ def register(app, engine, path):
     }
 
     font_state = {"busy": False, "message": "", "error": None}
+    transfers = {}
     font_datasets = {s["filename"] for s in fonts.CJK_FONT_SPECS} | {"fandol.tar.xz"}
 
     def apply_progress(event: dict, *, from_prepare: bool = False) -> None:
@@ -74,7 +75,7 @@ def register(app, engine, path):
         font_status = fonts.cjk_font_status(verify_hash=True)
         with data_lock:
             live = dict(data_state)
-            font_status.update(font_state)
+            font_status.update(font_state, transfers=list(transfers.values()))
         if not live["busy"]:
             if status["offline_ready"]:
                 live["stage"] = "ready"
@@ -95,7 +96,11 @@ def register(app, engine, path):
     def run_prepare_fonts() -> None:
         def on_progress(event: dict) -> None:
             with data_lock:
-                font_state["message"] = event.get("message", "")
+                key = event["dataset"]
+                if event["stage"] in ("ready", "error"):
+                    transfers.pop(key, None)
+                else:
+                    transfers[key] = event
 
         try:
             status = fonts.prepare_cjk_fonts(progress=on_progress)
@@ -103,9 +108,11 @@ def register(app, engine, path):
                 raise ValueError("中文字体包校验未通过，请重试。")
         except Exception as exc:
             with data_lock:
+                transfers.clear()
                 font_state.update(busy=False, error=str(exc), message="")
         else:
             with data_lock:
+                transfers.clear()
                 font_state.update(busy=False, error=None, message="")
 
     def run_prepare_data() -> None:

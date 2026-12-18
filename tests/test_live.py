@@ -126,3 +126,32 @@ def test_shared_projection_and_print_paths():
     assert words["min_scale"] == final["min_scale"]
     info = artwork.projected_sky.cache_info()
     assert (info.misses, info.hits) == (1, 2)
+
+
+@pytest.mark.parametrize("edition", EDITIONS)
+def test_manual_message_preview(edition, monkeypatch):
+    engine = StarMapEngine()
+    payload = {"event": EVENT, "edition": edition}
+    lines = ["First", "", "最后一行"]
+    original = artwork.positioned_text
+    drawn = []
+
+    def capture(x, text, size, *args):
+        if text in lines:
+            drawn.append((text, size))
+        return original(x, text, size, *args)
+
+    monkeypatch.setattr(artwork, "positioned_text", capture)
+    def preview(message):
+        return render(engine, payload | {"message": message}, words_only=True)
+
+    result = preview("\r\n".join(lines))
+    assert [text for text, _ in drawn] == [lines[0], lines[2]]
+    assert drawn[0][1] == drawn[1][1]
+    assert result == preview("\n".join(lines))
+    assert result != preview("First\n最后一行")
+    assert preview("W" * 158 + "\nX")["min_scale"]["寄语"] > 0.5
+    with pytest.raises(ValueError, match="最多 3 行"):
+        preview("一\n二\n三\n四")
+    with pytest.raises(ValueError, match="160"):
+        preview("W" * 159 + "\nX")

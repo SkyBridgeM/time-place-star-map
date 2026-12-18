@@ -81,3 +81,12 @@ def test_editorial_solar_horizon(monkeypatch, hour, day, sun):
     assert result["daylight"] is day
     assert ("Sun" in result["bodies"]) == (day and sun)
     assert ("DAY SKY" if day else "NIGHT SKY") in labels
+
+
+def test_manual_lines_never_rebalance(monkeypatch):
+    monkeypatch.setattr(artwork, "balanced_lines", lambda *args: pytest.fail("rewrapped"))
+    text = "Wide" * 10 + "\nA\n"
+    lines, size, gap = artwork.fit_lettering(text, "c", 11, 120, rows=3)
+    assert lines == ["Wide" * 10, "A", ""]
+    assert gap == 0 and 0 < size < 11
+    assert size * artwork.text_bounds(lines[0], "c").width == pytest.approx(120)

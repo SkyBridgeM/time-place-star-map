@@ -390,7 +390,7 @@ function edited(e) {
   clearArtwork("设置已更改，点击「生成星图」更新预览。");
 }
 for (let el of document.querySelectorAll(
-  "#moment input:not(#picker input),#moment select,#words input",
+  "#moment input:not(#picker input),#moment select,#words input,#words textarea",
 ))
   el.addEventListener("input", edited);
 for (let key of ["w", "h", "size", "bleed"])
@@ -410,7 +410,7 @@ function payload(n = id) {
     event,
     heading:
       $("heading").dataset.example ? (n === 2 ? "" : sample.display_metadata.title) : $("heading").value.trim(),
-    message: $("message").value,
+    message: $("message").value.replace(/\r\n?/g, "\n"),
     language: $("language").value,
     font_style: $("fontStyle").value,
     edition: editions[n].toLowerCase(),
@@ -1346,8 +1346,15 @@ function renderDataStatus(info) {
     const changed = fontRevision !== null && fontRevision !== revision;
     const finished = fontsBusy && !f.busy;
     fontsBusy = !!f.busy;
+    const transfers = (f.transfers || []).map((item) => {
+      if (item.stage !== "downloading") return item.message;
+      const amount = item.total
+        ? Math.floor(100 * item.downloaded / item.total) + "%"
+        : (item.downloaded / 1048576).toFixed(1) + " MiB";
+      return item.label + " " + amount;
+    });
     $("fontPackStatus").textContent = f.busy
-      ? f.message || "正在准备开源中文字体包…"
+      ? `已完成 ${f.ready_count}/${f.total_count} · ${transfers.join(" · ") || f.message}`
       : f.error ? "字体包下载失败：" + f.error
       : f.corrupted.length ? "字体校验失败：" + f.corrupted.join("、")
       : f.ready ? `开源中文字体包已就绪（${f.ready_count}/${f.total_count}）`

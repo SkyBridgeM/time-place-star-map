@@ -142,3 +142,19 @@ def test_slow_probe_does_not_block_winner(monkeypatch):
         assert mirrors._rank(SOURCES, 1000, PREFIX) == [SOURCES[2], SOURCES[1], SOURCES[0]]
     finally:
         release.set()
+
+
+def test_slow_stream_falls_back(monkeypatch, tmp_path):
+    calls = []
+    ticks = iter([0, 7, 8])
+    monkeypatch.setattr(astronomy, "time", SimpleNamespace(monotonic=lambda: next(ticks)))
+    monkeypatch.setattr(mirrors, "_probe", lambda *args: 1)
+
+    def fetch(request, timeout):
+        calls.append((request.full_url, timeout))
+        return BytesIO(DATA)
+
+    monkeypatch.setattr(astronomy.urllib.request, "urlopen", fetch)
+    path = astronomy._verified_file(tmp_path / "file", SOURCES[:2], SHA, 1000, PREFIX)
+    assert path.read_bytes() == DATA
+    assert calls == [(SOURCES[0], 8), (SOURCES[1], 30)]

@@ -1,4 +1,4 @@
-"""Rank fixed astronomy mirrors on cache misses, without sending observation data."""
+"""Rank fixed astronomy and font mirrors on cache misses, without sending observation data."""
 
 import hashlib
 import json
@@ -17,7 +17,7 @@ TTL = 24 * 60 * 60
 PROBE_TIMEOUT = 6
 
 
-def _probe(url: str, size: int, prefix_sha256: str) -> float:
+def _probe(url: str, size: int, prefix_sha256: str | None) -> float:
     """Estimate transfer time from first byte latency and a bounded prefix."""
     count = min(128 * 1024, size // 2)
     request = urllib.request.Request(
@@ -35,15 +35,22 @@ def _probe(url: str, size: int, prefix_sha256: str) -> float:
         # Some mirrors ignore Range and return 200. Never read the entire body.
         sample = first + response.read(count - 1)
         end = time.monotonic()
-    if len(sample) != count or hashlib.sha256(sample).hexdigest() != prefix_sha256:
+    # CTAN may repack the archive. Its extracted fonts have pinned hashes.
+    valid = (sample.startswith(b"\xfd7zXZ\x00") if prefix_sha256 is None
+             else hashlib.sha256(sample).hexdigest() == prefix_sha256)
+    if len(sample) != count or not valid:
         raise ValueError("invalid probe data")
     latency = received - start
     transfer = end - received
     logger.info("Probe %s: first byte %.3fs, %d bytes in %.3fs", url, latency, count, transfer)
+    # A buffered prefix can make a slow, high-latency redirect look instant.
+    # Include part of connection time in the rate estimate for large files.
+    if size >= 1024 * 1024:
+        transfer = max(transfer, latency * 0.1)
     return latency + transfer * size / (count - 1)
 
 
-def _rank(sources: tuple[str, ...], size: int, prefix_sha256: str) -> list[str]:
+def _rank(sources: tuple[str, ...], size: int, prefix_sha256: str | None) -> list[str]:
     pool = ThreadPoolExecutor(max_workers=len(sources))
     try:
         probes = {pool.submit(_probe, url, size, prefix_sha256): url for url in sources}
@@ -68,7 +75,7 @@ def _rank(sources: tuple[str, ...], size: int, prefix_sha256: str) -> list[str]:
 
 
 def order(
-    path: Path, sources: tuple[str, ...], size: int, prefix_sha256: str
+    path: Path, sources: tuple[str, ...], size: int, prefix_sha256: str | None
 ) -> tuple[list[str], float]:
     record = path.with_name(path.name + ".mirrors.json")
     try:

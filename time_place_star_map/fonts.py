@@ -5,15 +5,14 @@ from __future__ import annotations
 import hashlib
 import logging
 import tarfile
-import urllib.request
+from concurrent.futures import ThreadPoolExecutor
 from functools import lru_cache
 from importlib.resources import as_file, files
-from io import BytesIO
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import Any
 
-from . import __version__, astronomy
+from . import astronomy, mirrors
 
 logger = logging.getLogger(__name__)
 
@@ -61,7 +60,8 @@ CJK_FONT_SPECS: tuple[dict[str, Any], ...] = (
         "sha256": "fd5856f9e43513ab1ed6e50abd057b37b50f15faae1ff292c028049f168cb44f",
         "prefix_sha256": "8c48dc49afc3024c82579db4e82850e6487c8e7e7b694189093b1074b387a5fe",
         "sources": (
-            "https://github.com/lxgw/LxgwNeoZhiSong/releases/latest/download/LXGWNeoZhiSong.ttf",
+            "https://gh-proxy.com/https://github.com/lxgw/LxgwNeoZhiSong/releases/download/v1.071/LXGWNeoZhiSong.ttf",
+            "https://github.com/lxgw/LxgwNeoZhiSong/releases/download/v1.071/LXGWNeoZhiSong.ttf",
         ),
     },
     {
@@ -111,7 +111,9 @@ CJK_FONT_SPECS: tuple[dict[str, Any], ...] = (
         "sha256": "f799a538a3355877e597a0ae04050e897932c9ae7689eb9227c2953c5dd549ea",
         "prefix_sha256": "67ab11ea60c75e9442abdbe43c0a53e6a1b464d2ca8e84ed3c370731c0af3957",
         "sources": (
-            "https://github.com/lxgw/LxgwWenKai-Lite/releases/latest/download/LXGWWenKaiLite-Regular.ttf",
+            "https://cdn.jsdelivr.net/gh/lxgw/LxgwWenKai-Lite@v1.530/fonts/TTF/LXGWWenKaiLite-Regular.ttf",
+            "https://gh-proxy.com/https://github.com/lxgw/LxgwWenKai-Lite/releases/download/v1.530/LXGWWenKaiLite-Regular.ttf",
+            "https://github.com/lxgw/LxgwWenKai-Lite/releases/download/v1.530/LXGWWenKaiLite-Regular.ttf",
         ),
     },
 )
@@ -223,53 +225,37 @@ def _extract_fandol_archive(
     root: Path, specs: list[dict[str, Any]], progress: astronomy.ProgressCallback | None
 ) -> None:
     needed = {s["filename"]: s for s in specs}
-    urls = FANDOL_ARCHIVE_URLS[::-1] if astronomy._prefer_cn() else FANDOL_ARCHIVE_URLS
+    name, label = "fandol.tar.xz", "Fandol 宋体与楷体包"
+    astronomy._emit(progress, "probing", name, label, f"正在为 {label} 测速选源")
+    urls = mirrors._rank(FANDOL_ARCHIVE_URLS[::-1], 21574196, None)
     failures = []
     for url in urls:
         try:
-            astronomy._emit(
-                progress,
-                "downloading",
-                "fandol.tar.xz",
-                "Fandol 宋体与楷体包",
-                "正在下载 Fandol 宋体与楷体包",
-                downloaded=0,
-                total=None,
-            )
-            req = urllib.request.Request(
-                url, headers={"User-Agent": f"time-place-star-map/{__version__}"}
-            )
-            with urllib.request.urlopen(req, timeout=60) as resp:
-                raw = resp.read()
-            astronomy._emit(
-                progress,
-                "verifying",
-                "fandol.tar.xz",
-                "Fandol 宋体与楷体包",
-                "正在校验 Fandol 字体 (SHA-256)",
-            )
-            with tarfile.open(fileobj=BytesIO(raw), mode="r:xz") as tf:
-                extracted: dict[str, bytes] = {}
-                for member in tf.getmembers():
-                    base = Path(member.name).name
-                    if base in needed:
-                        file_obj = tf.extractfile(member)
-                        if file_obj is not None:
-                            extracted[base] = file_obj.read()
-            for fname, spec in needed.items():
-                data = extracted.get(fname)
-                if data is None or hashlib.sha256(data).hexdigest() != spec["sha256"]:
-                    raise ValueError(f"SHA-256 mismatch for {fname}")
-            for fname, data in extracted.items():
-                target = root / fname
-                with TemporaryDirectory(dir=root) as tmp:
-                    cand = Path(tmp) / fname
-                    cand.write_bytes(data)
-                    cand.replace(target)
+            with TemporaryDirectory(dir=root) as tmp:
+                archive = Path(tmp) / name
+                astronomy._emit(progress, "downloading", name, label, f"正在下载 {label}", downloaded=0)
+                astronomy._download(
+                    url, archive, 32 * 1024 * 1024, progress=progress,
+                    filename=name, label=label, variable_size=True, has_fallback=url != urls[-1],
+                )
+                astronomy._emit(progress, "verifying", name, label, "正在校验 Fandol 字体 (SHA-256)")
+                with tarfile.open(archive, mode="r:xz") as tf:
+                    for member in tf:
+                        base = Path(member.name).name
+                        if base in needed and member.isfile() and member.size == needed[base]["size"]:
+                            with tf.extractfile(member) as stream:
+                                (archive.parent / base).write_bytes(stream.read())
+                for fname, spec in needed.items():
+                    if not _valid_font(archive.parent / fname, spec):
+                        raise ValueError(f"SHA-256 mismatch for {fname}")
+                for fname in needed:
+                    (archive.parent / fname).replace(root / fname)
+            astronomy._emit(progress, "ready", name, label, "Fandol 字体校验通过")
             return
         except Exception as exc:
             logger.warning("Fandol archive failed from %s: %s", url, exc)
             failures.append(f"{url} ({exc})")
+    astronomy._emit(progress, "error", name, label, "Fandol 字体包下载失败")
     raise RuntimeError(
         "无法下载通过 SHA-256 校验的 Fandol 字体包，请检查网络后重试。"
         + " / ".join(failures)
@@ -282,31 +268,26 @@ def prepare_cjk_fonts(
     """Download and SHA-256 verify the optional open Chinese font pack."""
     root = font_cache_dir(cache_dir)
     root.mkdir(parents=True, exist_ok=True)
-    fandol_missing = []
-    for spec in CJK_FONT_SPECS:
-        target = root / spec["filename"]
-        if spec.get("archive") == "fandol":
-            ok = False
-            if target.is_file():
-                with target.open("rb") as stream:
-                    ok = hashlib.file_digest(stream, "sha256").hexdigest() == spec["sha256"]
-            if not ok:
-                fandol_missing.append(spec)
-            continue
-        sources = tuple(spec["sources"])
-        if astronomy._prefer_cn() and len(sources) > 1:
-            sources = sources[::-1]
+    missing = [s for s in CJK_FONT_SPECS if not _valid_font(root / s["filename"], s)]
+    fandol = [s for s in missing if s.get("archive") == "fandol"]
+
+    def download(spec):
+        # Break ties and rejected Range probes in favour of mirrors.
+        sources = sorted(spec["sources"], key=lambda url: url.startswith(
+            ("https://github.com/", "https://raw.githubusercontent.com/")
+        ))
         astronomy._verified_file(
-            target,
-            sources,
-            spec["sha256"],
-            spec["size"],
-            spec["prefix_sha256"],
-            label=spec["label"],
-            progress=progress,
+            root / spec["filename"], tuple(sources), spec["sha256"], spec["size"],
+            spec["prefix_sha256"], label=spec["label"], progress=progress, fresh_probe=True,
         )
-    if fandol_missing:
-        _extract_fandol_archive(root, fandol_missing, progress)
+
+    with ThreadPoolExecutor(max_workers=3) as pool:
+        jobs = []
+        if fandol:
+            jobs.append(pool.submit(_extract_fandol_archive, root, fandol, progress))
+        jobs.extend(pool.submit(download, spec) for spec in missing if "archive" not in spec)
+        for job in jobs:
+            job.result()
     return cjk_font_status(cache_dir, verify_hash=True)
 
 

@@ -13,6 +13,7 @@ body {
 }
 button,
 input,
+textarea,
 select {
   font: inherit;
   color: inherit;
@@ -113,7 +114,7 @@ button:hover,
 .tile:hover {
   background-color: #e5e5dd;
 }
-:is(button, input, select, a):focus-visible {
+:is(button, input, textarea, select, a):focus-visible {
   outline: 2px solid #163d32;
   outline-offset: 2px;
 }
@@ -481,6 +482,7 @@ aside {
   margin-top: 14px;
 }
 #moment input,
+#words textarea,
 #words input:not([type="checkbox"]) {
   display: block;
   font: 14px inherit;
@@ -492,6 +494,11 @@ aside {
   background: transparent;
   margin: 7px 0 10px;
   height: 40px;
+}
+#words textarea {
+  height: auto;
+  line-height: 1.5;
+  resize: vertical;
 }
 input[type="checkbox"] {
   accent-color: #163d32;

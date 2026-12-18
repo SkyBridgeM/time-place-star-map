@@ -8,7 +8,9 @@ import logging
 import os
 import platform
 import re
+import time
 import urllib.request
+import weakref
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from functools import lru_cache
@@ -40,6 +42,14 @@ HIPPARCOS_CN = "http://vizier.china-vo.org/ftp/cats/I/239/hip_main.dat"
 DE440S_SHA256 = "c1c7feeab882263fc493a9d5a5b2ddd71b54826cdf65d8d17a76126b260a49f2"
 DE440S_NAIF = "https://naif.jpl.nasa.gov/pub/naif/generic_kernels/spk/planets/de440s.bsp"
 _download_lock = Lock()
+_file_locks = weakref.WeakValueDictionary()
+
+
+def _file_lock(path: Path):
+    with _download_lock:
+        return _file_locks.setdefault(path, Lock())
+
+
 logger = logging.getLogger(__name__)
 
 STELLARIUM_COMMIT = "014fbb5e59233d133c22f9811af96b67d05a95c9"
@@ -317,16 +327,32 @@ def _download(
     progress: ProgressCallback | None = None,
     filename: str = "",
     label: str = "",
+    has_fallback: bool = False,
+    variable_size: bool = False,
 ) -> str:
     request = urllib.request.Request(
         url, headers={"User-Agent": f"time-place-star-map/{__version__}"}
     )
     digest = hashlib.sha256()
-    with urllib.request.urlopen(request, timeout=30) as response, target.open("wb") as f:
-        header_len = response.headers.get("Content-Length") if hasattr(response, "headers") and response.headers else None
-        total = int(header_len) if header_len and str(header_len).isdigit() else (size if size > 0 else None)
+    timeout = 8 if has_fallback else 30
+    with urllib.request.urlopen(request, timeout=timeout) as response, target.open("wb") as f:
+        header_len = (getattr(response, "headers", None) or {}).get("Content-Length")
+        total = None if variable_size else size
+        if header_len and str(header_len).isdigit():
+            total = int(header_len)
         downloaded = 0
-        while chunk := response.read(256 * 1024):
+        started = time.monotonic()
+        checkpoint = 0
+        # read1 returns available bytes even when the server trickles data.
+        read = getattr(response, "read1", response.read)
+        while chunk := read(128 * 1024):
+            if has_fallback:
+                now = time.monotonic()
+                elapsed = now - started
+                if elapsed >= 6:
+                    if downloaded + len(chunk) - checkpoint < elapsed * 128 * 1024:
+                        raise TimeoutError("下载持续低于 128 KiB/s，切换镜像")
+                    started, checkpoint = now, downloaded + len(chunk)
             if f.tell() + len(chunk) > size:
                 raise ValueError("Unexpected file size")
             digest.update(chunk)
@@ -352,11 +378,12 @@ def _verified_file(
     prefix_sha256: str,
     *,
     label: str | None = None,
+    fresh_probe: bool = False,
     progress: ProgressCallback | None = None,
 ) -> Path:
     """Never expose a partial or unverified replacement to the renderer."""
     display = label or path.name
-    with _download_lock:
+    with _file_lock(path):
         path.parent.mkdir(parents=True, exist_ok=True)
         _emit(progress, "checking", path.name, display, f"正在检查本地缓存 {display}")
         was_corrupted = False
@@ -369,9 +396,12 @@ def _verified_file(
             logger.warning("SHA-256 mismatch in %s, downloading again", path)
         stamp = None
         urls = list(sources)
-        if not _prefer_cn() and len(sources) > 1:
+        if (fresh_probe or not _prefer_cn()) and len(sources) > 1:
             _emit(progress, "probing", path.name, display, f"正在为 {display} 测速选源")
-            urls, stamp = mirrors.order(path, sources, size, prefix_sha256)
+            if fresh_probe:
+                urls = mirrors._rank(sources, size, prefix_sha256)
+            else:
+                urls, stamp = mirrors.order(path, sources, size, prefix_sha256)
         failures = []
         for url in urls:
             with TemporaryDirectory(dir=path.parent) as tmp:
@@ -393,6 +423,7 @@ def _verified_file(
                         progress=progress,
                         filename=path.name,
                         label=display,
+                        has_fallback=url != urls[-1],
                     )
                     _emit(progress, "verifying", path.name, display, f"正在校验 {display} (SHA-256)")
                     if actual != digest:

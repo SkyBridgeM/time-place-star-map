@@ -83,8 +83,11 @@ def render(engine, payload, *, words_only=False, inline_images=True):
     resolved = resolve_event({"event": event})
     heading = str(payload.get("heading") or "").strip()
     message = str(payload.get("message") or "")
-    if len(heading) > 80 or len(message) > 160 or "\n" in message:
-        raise ValueError("请使用 80 字以内标题及 160 字以内单行寄语。")
+    message = message.replace("\r\n", "\n").replace("\r", "\n")
+    if message.count("\n") > 2:
+        raise ValueError("寄语最多 3 行，请减少换行。")
+    if len(heading) > 80 or len(message) > 160:
+        raise ValueError("标题最多 80 字，寄语最多 160 字（含换行）。")
     language = payload.get("language", "classic")
     if language not in LANGUAGES:
         raise ValueError("未知印刷语言。")
