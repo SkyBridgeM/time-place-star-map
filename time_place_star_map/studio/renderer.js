@@ -8,17 +8,44 @@ function printGeometry(w, h, b) {
   const s = Math.min(w / 420, h / 594);
   return { w, h, b, s, x: (w - 420 * s) / 2, y: (h - 594 * s) / 2 };
 }
-async function prepare(items) {
+async function decodeImage(src) {
+  let im = new Image();
+  im.src = src;
+  await im.decode();
+  return im;
+}
+async function prepare(items, tier = "preview") {
   for (let t of items) {
-    if (t[0] === "path") {
+    if (t[0] === "path" && !t.shape) {
       t.shape = new Path2D(t[1]);
       t.low = t[1].match(/^M[^ ]+ ([0-9.-]+)/)?.[1];
     }
     if (t[0] === "img") {
-      let im = new Image();
-      im.src = t[5];
-      await im.decode();
-      t.im = im;
+      if (t[7]) {
+        if (tier === "print") {
+          if (!t.fullIm) {
+            t.fullIm = await decodeImage(t[7]);
+            t.key = null;
+          }
+          if (!t.previewIm) t.previewIm = t.fullIm;
+          t.im = t.fullIm;
+        } else if (tier === "preview") {
+          if (!t.previewIm) {
+            t.previewIm = await decodeImage(t[6] || t[5]);
+            t.key = null;
+          }
+          t.im = t.previewIm;
+        } else {
+          if (!t.thumbIm && !t.previewIm && !t.fullIm) {
+            t.thumbIm = await decodeImage(t[5]);
+            t.key = null;
+          }
+          t.im = t.previewIm || t.fullIm || t.thumbIm;
+        }
+      } else if (!t.im) {
+        t.im = await decodeImage(t[5]);
+        t.fullIm = t.im;
+      }
     }
   }
 }
@@ -36,13 +63,17 @@ function artworkRenderer(id, inks, art, layout) {
     return ink(r);
   }
   function bitmap(t, full) {
-    let key = inks[id].join() + full;
+    let src = full
+      ? t.fullIm || (!t[7] ? t.im : null)
+      : t.previewIm || t.fullIm || t.thumbIm || t.im;
+    if (!src) throw Error("高清银河纹理尚未就绪，请重试导出。");
+    let key = src.width + "x" + src.height + ":" + inks[id].join() + ":" + full;
     if (key === t.key) return t.bitmap;
     let el = document.createElement("canvas"),
-      w = (el.width = full ? t.im.width : Math.min(t.im.width, 1200)),
-      h = (el.height = Math.round((w * t.im.height) / t.im.width));
+      w = (el.width = full ? src.width : Math.min(src.width, 1200)),
+      h = (el.height = Math.round((w * src.height) / src.width));
     let c = el.getContext("2d");
-    c.drawImage(t.im, 0, 0, w, h);
+    c.drawImage(src, 0, 0, w, h);
     let sky = rgb(inks[id][1]),
       accent = rgb(inks[id][5]),
       bg = rgb(inks[id][0]);

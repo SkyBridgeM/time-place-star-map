@@ -22,6 +22,10 @@ def main():
     parser.add_argument(
         "--output", type=Path, default=Path("output/star-map"), help="Output path stem"
     )
+    parser.add_argument(
+        "--online", action="store_true",
+        help="Send the place name to Nominatim for a configuration without coordinates.",
+    )
     args = parser.parse_args()
     formats = ("png", "pdf") if args.format == "both" else (args.format,)
     stem = args.output
@@ -40,7 +44,7 @@ def main():
             if args.config.suffix.lower() in (".json", ".starmap")
             else yaml.safe_load(text)
         )
-        files = generate(doc, formats)
+        files = generate(doc, formats, online=args.online)
         for fmt, path in paths.items():
             path.parent.mkdir(exist_ok=True, parents=True)
             with path.open("xb") as f:

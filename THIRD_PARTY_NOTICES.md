@@ -12,18 +12,22 @@ Typical files:
 - DE440s
 - DE440
 
-Source: NASA/JPL Solar System Dynamics / NAIF distribution.
+DE440s is available from [NASA/JPL SSD](https://ssd.jpl.nasa.gov/ftp/eph/planets/bsp/de440s.bsp) and [NAIF](https://naif.jpl.nasa.gov/pub/naif/generic_kernels/spk/planets/de440s.bsp).
 
 ## Hipparcos catalog
 
 Used for stellar astrometry and visual magnitudes through Skyfield's Hipparcos loader.
 
 Upstream mission/data: ESA Hipparcos.
-Skyfield obtains the catalog from its configured public catalog source.
+The application reads ESA I/239 via [CDS](https://cdsarc.cds.unistra.fr/ftp/cats/I/239/hip_main.dat) and [Harvard VizieR](https://vizier.cfa.harvard.edu/ftp/cats/I/239/hip_main.dat). Automatic and mainland modes also use [China-VO](http://vizier.china-vo.org/ftp/cats/I/239/hip_main.dat) over HTTP. All copies must match the same SHA-256 for the uncompressed `hip_main.dat` file.
+
+`58ceabb104d647160d9437ce6e513a02a036bb4ad9f8879a5a22fd52943616e0`
 
 ## Stellarium sky culture data
 
 Used only for Western constellation stick-figure line definitions.
+
+GitHub Raw, jsDelivr and [JSDMirror](https://github.com/jsdmirror/JSDMirror) serve the same pinned file.
 
 Pinned runtime source:
 - repository: `Stellarium/stellarium-skycultures`
@@ -40,9 +44,23 @@ No Stellarium illustration assets are used. The four decorative engraving
 motifs in `time_place_star_map/studio/atlas.png` were generated with OpenAI
 image generation for this project. The Milky Way shading is procedural.
 
+For 1.7, OpenAI image generation produced a new three-by-three sheet of white
+copperplate-style line drawings on black from a text prompt, without reference
+images. The project includes this sheet as `time_place_star_map/studio/seasons.png`
+under the project MIT license. Rows show Leo, Lyra and Taurus, Scorpius,
+Carina (a sailing ship) and Pavo, then Phoenix, Dorado and Aquila. The renderer
+extracts each motif as a luminance mask and applies the selected ink. No
+third-party illustration or font files were added.
+
+## Offline common cities gazetteer
+
+`time_place_star_map/studio/cities.json` (v1.0.0) is a curated factual gazetteer of common world and Chinese cities with Chinese/English names, administrative divisions, decimal coordinates, and IANA time zones, derived from [Natural Earth Populated Places](https://www.naturalearthdata.com/) (Public Domain) and the [IANA Time Zone Database](https://www.iana.org/time-zones) (Public Domain), distributed under CC0-1.0 / Public Domain.
+
+The original upstream snapshot dates and row-level transformations were not recorded for gazetteer 1.0.0. The version refers to the bundled selection, not an upstream release.
+
 ## OpenStreetMap Nominatim
 
-Optional one-shot geocoding when only a place name is supplied.
+Optional one-shot geocoding only on explicit online lookup. Offline misses do not trigger a request.
 
 Providing coordinates skips the external place search.
 
@@ -56,13 +74,24 @@ astronomical artwork into OSM data.
 
 ## Fonts
 
-No font files are included or redistributed.
+### Bundled Latin fonts (SIL OFL 1.1)
 
-## FontTools
+To keep Latin headlines, dates, coordinates, and instrument numerals consistent across macOS, Windows, and Linux, `time_place_star_map/studio/fonts/` bundles seven static TTF files under the **SIL Open Font License 1.1**:
+- **Bodoni Moda** (Regular, Bold) — Owen Earl / Indestructible Type
+- **EB Garamond** (Regular, Italic) — Georg Duffner & Octavio Pardo
+- **Inter** (Regular, Bold) — Rasmus Andersson
+- **IBM Plex Mono** (Regular) — IBM Corp.
 
-`fontTools` checks character coverage and temporarily extracts selected local
-font faces for text outlining. Font files remain on the user's system and are not downloaded,
-vendored, or redistributed by this package.
+The four complete notices are distributed in `studio/fonts/` beside the corresponding binaries. Source texts retrieved on 2026-12-18 from Google Fonts: [Bodoni Moda](https://github.com/google/fonts/blob/main/ofl/bodonimoda/OFL.txt), [EB Garamond](https://github.com/google/fonts/blob/main/ofl/ebgaramond/OFL.txt), [IBM Plex Mono](https://github.com/google/fonts/blob/main/ofl/ibmplexmono/OFL.txt), [Inter](https://github.com/google/fonts/blob/main/ofl/inter/OFL.txt). The shipped Inter 4.001 binaries carry “Copyright 2016 The Inter Project Authors (https://github.com/rsms/inter)”. The upstream notice also names 2020. Binary metadata records Bodoni Moda 2.005, EB Garamond 1.003 and IBM Plex Mono 2.3. The exact static font build commands were not recorded.
+
+### Optional cached Chinese open-source font pack
+
+Studio can optionally download and SHA-256-verify seven static Chinese fonts into the local cache (`<cache_dir>/fonts/`) without bundling them in Git or the Skill archive:
+- **Source Han Serif SC** (Heavy) and **Source Han Sans SC** (Regular, Medium) — Adobe, **SIL OFL 1.1**
+- **LXGW Neo ZhiSong** and **LXGW WenKai Lite** (Regular) — LXGW, **SIL OFL 1.1**
+- **FandolSong-Bold** and **FandolKai-Regular** — Fandol / CTAN, **GPLv3 with Font Exception** (permits commercial and personal embedding/outlining in exported PDF/SVG/PNG without affecting the MIT license of the application)
+
+When the optional Chinese font pack is not downloaded, Studio falls back to local system fonts. Users relying on local system fonts should check each installed font's license for commercial use.
 
 ## Native file export
 

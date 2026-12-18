@@ -91,12 +91,16 @@ def test_artwork_assets_in_installation():
             "studio.js",
             "renderer.js",
             "design.json",
+            "cities.json",
             "atlas.png",
+            "seasons.png",
         )
     )
 
 
-@pytest.mark.parametrize("version", ["1.4.0", "1.4.1", "1.4.2"])
+@pytest.mark.parametrize(
+    "version", ["1.4.0", "1.4.1", "1.4.2", "1.4.3", "1.5.0", "1.6.0", "1.7.0", "1.7.1"]
+)
 def test_studio_project_import(api, version):
     cfg = {
         "event": event(),
@@ -106,7 +110,7 @@ def test_studio_project_import(api, version):
     doc = {
         "format": "time-place-star-map",
         "version": version,
-        "schema_version": "1.4" if version == "1.4.2" else "1.3.0",
+        "schema_version": "1.3.0" if version in ("1.4.0", "1.4.1") else "1.4",
         "config": cfg,
     }
     assert api("open", {"data": json.dumps(doc)}) == cfg

@@ -4,7 +4,7 @@
     name="viewport"
     content="width=device-width, initial-scale=1"
   />
-  <title>时地星图 · 1.4</title>
+  <title>时地星图 · 1.8.1</title>
   <link rel="stylesheet" href="/studio/studio.css" />
   <header>
     <h1>
@@ -13,7 +13,7 @@
           fill="currentColor"
           d="M24 0L25.2 20.8 40 8 27.2 22.8 48 24 27.2 25.2 40 40 25.2 27.2 24 48 22.8 27.2 8 40 20.8 25.2 0 24 20.8 22.8 8 8 22.8 20.8Z"
         /></svg
-      >时地星图<small>1.4</small>
+      >时地星图<small>1.8.1</small>
     </h1>
     <time id="meta"></time>
     <nav>
@@ -22,15 +22,25 @@
     </nav>
     <input type="file" id="file" accept=".starmap,.yaml,.yml,.json" hidden />
   </header>
+  <dialog id="comparison" aria-labelledby="compareTitle">
+    <div class="row">
+      <h2 id="compareTitle">四版对比</h2>
+      <small id="compareMeta"></small>
+      <button id="closeCompare">关闭 ×</button>
+    </div>
+    <div id="gallery"></div>
+    <small>点选一款继续编辑，保留各版配色和当前印刷设置。</small>
+  </dialog>
   <main>
     <article>
       <div id="stage">
         <div id="notice" role="status"></div>
-        <canvas aria-label="印刷成品预览"></canvas>
+        <div id="mount"><div id="matBoard"><canvas aria-label="印刷成品预览"></canvas></div></div>
+        <span id="frameInfo" hidden></span>
       </div>
       <footer>
         <span id="name"></span><span id="status">载入中…</span
-        ><button id="zoom">放大</button>
+        ><button id="framed" aria-pressed="false">装框</button><button id="compare" disabled>四版对比</button><button id="zoom">放大</button>
       </footer>
     </article>
     <aside>
@@ -38,8 +48,16 @@
         <button data-tab="design" aria-pressed="true">设计</button
         ><button data-tab="moment">时间与地点</button
         ><button data-tab="words">文字与星空</button>
+        <button data-tab="reading">解读</button>
       </div>
       <div class="panels">
+        <div id="reading" hidden>
+          <section>
+            <h2 id="notesTitle">那一天的天空</h2>
+            <label><input id="readingPage" type="checkbox" /> PDF 附第二页解读与图例</label>
+            <div id="skyNotes"></div>
+          </section>
+        </div>
         <div id="moment" hidden>
           <section>
             <div class="row">
@@ -139,7 +157,7 @@
               /><button id="search">搜索</button>
             </div>
             <div id="results" aria-live="polite"></div>
-            <small>搜索地名会查询 OpenStreetMap。也可以直接填写坐标。</small>
+            <small id="placeHint">优先离线检索内置常用城市（不联网）；未命中时可按需联网查询 OpenStreetMap，或直接填写坐标。</small>
             <div class="grid">
               <label
                 >纬度 °<input
@@ -170,27 +188,45 @@
         <div id="words" hidden>
           <section>
             <h2>印刷文字</h2>
+            <select id="language" aria-label="印刷语言">
+              <option value="classic">经典 · 原版标注与中文解读</option>
+              <option value="zh">中文</option>
+              <option value="en">English</option>
+              <option value="both">中英双语</option>
+            </select>
+            <small>仅切换系统文字与解读。地名、标题和寄语保留原文。</small>
+            <label
+              >字体气质<select id="fontStyle" aria-label="字体气质">
+                <option value="default">版式默认</option>
+                <option value="classic_serif">古籍书刊 · 粗宋配书刊宋</option>
+                <option value="calligraphy">诗意手书 · 毛笔楷配阅读楷</option>
+                <option value="modern_sans">现代极简 · 思源黑配等宽</option>
+              </select></label
+            >
+            <div class="row" id="fontPackRow">
+              <small id="fontPackStatus">已内置开源西文字体</small>
+              <button id="prepareFonts" type="button" hidden>下载开源中文字体包</button>
+            </div>
             <label
               >印刷地名<input
                 id="label"
-                maxlength="120"
                 placeholder="默认跟随观测地点"
             /></label>
             <label
               >标题<input
                 id="heading"
-                maxlength="80"
                 placeholder="留空使用版式默认标题"
             /></label>
             <label
-              >寄语<input id="message" maxlength="160" placeholder="可选，单行"
+              >寄语<input id="message" placeholder="可选，最多 160 字"
             /></label>
-            <small>简短的文字更适合装框。长句会自动缩小。</small>
+            <small>文字自动预览。寄语自动换行，最多三行。印刷文字小于 8 pt 时，请缩短文字或放大尺寸。</small>
           </section>
           <section>
             <h2>星空细节</h2>
+            <label><input type="checkbox" id="expanded" /> 扩充版画 · 13 星座</label>
             <label><input id="lines" type="checkbox" /> 星座连线</label>
-            <label><input id="labels" type="checkbox" /> 星座或星体名称</label>
+            <label><input id="labels" type="checkbox" /> <span id="labelKind">版画名称</span></label>
             <label
               ><input id="engravings" type="checkbox" /> 古典星座版画</label
             >
@@ -239,6 +275,25 @@
           </section>
           <section>
             <div class="row">
+              <h2>装框预览</h2>
+              <label><input id="wallMode" type="checkbox" /> 挂墙</label>
+            </div>
+            <div id="framing" hidden>
+              <div class="row">
+                <select id="frame" aria-label="画框">
+                  <option value="walnut">胡桃木</option><option value="oak">原木</option>
+                  <option value="black">黑框</option><option value="white">白框</option>
+                </select>
+                <select id="wall" aria-label="墙面">
+                  <option value="light">浅墙</option><option value="dark">深墙</option>
+                </select>
+              </div>
+              <label class="row">卡纸<input type="range" min="0" max="100" step="1" value="40" id="mat" /><output id="matValue"></output></label>
+              <small>框条宽 18 mm。框、卡纸和墙面仅供预览，所有导出均为印刷稿。</small>
+            </div>
+          </section>
+          <section>
+            <div class="row">
               <h2>配色</h2>
               <span id="paletteName"></span><button id="reset">恢复原色</button>
             </div>
@@ -257,7 +312,14 @@
             <option>PNG</option></select
           ><button id="save" disabled>导出 PDF　↓</button>
         </div>
+        <div class="sub" id="daylight" hidden>
+          此时为白天。图中标出地平线以上的恒星位置，日光下通常肉眼不可见。
+        </div>
         <div class="sub" id="hint">RGB 印刷稿 · 预览显示裁切后的画面</div>
+        <div class="sub" id="dataStatus" role="status">
+          <span id="dataText"></span>
+          <button id="retryData" type="button" hidden>重试下载</button>
+        </div>
       </div>
     </aside>
   </main>

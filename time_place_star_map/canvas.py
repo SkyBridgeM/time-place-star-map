@@ -132,7 +132,7 @@ def paint(canvas, items, design, table, unit, b):
                 canvas.drawPath(path, stroke)
 
 
-def draw(items, design, table, fmt):
+def draw(items, design, table, fmt, notes=None):
     w, h = design["size"]
     if fmt == "png":
         surface = skia.Surface(round(4000 * w / h), 4000)
@@ -145,14 +145,85 @@ def draw(items, design, table, fmt):
     canvas = doc.beginPage(width, height)
     paint(canvas, items, design, table, PT, b)
     doc.endPage()
+    if notes:
+        paint_notes(doc.beginPage(width, height), notes, w, h, b)
+        doc.endPage()
     doc.close()
     writer = PdfWriter()
-    page = writer.add_page(PdfReader(BytesIO(bytes(stream.detachAsData()))).pages[0])
-    page.mediabox = RectangleObject((0, 0, width, height))
-    page.bleedbox = RectangleObject((0, 0, width, height))
-    page.trimbox = RectangleObject((b * PT, b * PT, width - b * PT, height - b * PT))
+    for source in PdfReader(BytesIO(bytes(stream.detachAsData()))).pages:
+        page = writer.add_page(source)
+        page.mediabox = RectangleObject((0, 0, width, height))
+        page.bleedbox = RectangleObject((0, 0, width, height))
+        page.trimbox = RectangleObject(
+            (b * PT, b * PT, width - b * PT, height - b * PT)
+        )
     writer.create_viewer_preferences()
     writer.viewer_preferences.print_scaling = "/None"
     out = BytesIO()
     writer.write(out)
     return out.getvalue()
+
+
+def paint_notes(canvas, notes, w, h, bleed):
+    from matplotlib.transforms import Affine2D
+
+    from .artwork import encode, positioned_text, text_bounds
+
+    scale = min(w / 420, h / 594)
+    canvas.clear(0xFFFAF7EF)
+    canvas.translate(
+        PT * (bleed + (w - 420 * scale) / 2), PT * (bleed + (h - 594 * scale) / 2)
+    )
+    canvas.scale(PT * scale, PT * scale)
+    ink = skia.Paint(AntiAlias=True, Color=0xFF163D35)
+    accent = skia.Paint(AntiAlias=True, Color=0xFF87572C, StrokeWidth=0.45)
+
+    def text(y, label, size=8, right=False, paint=ink, left=32, limit=356):
+        size = min(size, limit / text_bounds(label, "h").width) if label else size
+        if size * scale * PT < 8:
+            raise ValueError("解读文字在此尺寸下小于 8 pt，请选择更大尺寸。")
+        for path, dx in positioned_text(
+            388 if right else left, label, size, "h", "right" if right else "left", 0
+        ):
+            canvas.drawPath(
+                path_from_commands(
+                    encode(path, Affine2D().scale(1, -1).translate(dx, y))
+                ),
+                paint,
+            )
+
+    text(49, notes["title"], 18, limit=280)
+    text(48, notes["page"], 7, True, accent)
+    text(69, notes["stamp"], 8)
+    canvas.drawLine(32, 81, 388, 81, accent)
+    text(100, notes["axes"], 7, True, accent)
+    y = 100
+    for title, rows in notes["groups"]:
+        text(y, title, 9, paint=accent)
+        for name, value in rows:
+            y += 15
+            text(y, name, limit=245 if value else 356)
+            text(y, value, right=True, limit=105)
+        y += 23
+    canvas.drawLine(32, 317, 388, 317, accent)
+    text(339, notes["key"], 10, paint=accent)
+    for i, line in enumerate(notes["legend"]):
+        y = 358 + 14 * i
+        text(y, line["label"], 7.6, left=48, limit=340)
+        canvas.save()
+        canvas.translate(32, y - 8)
+        canvas.drawRect(skia.Rect.MakeWH(11, 11), ink)
+        canvas.translate(0.5, 0.5)
+        for key, style in [
+            ("fill", skia.Paint.kFill_Style),
+            ("stroke", skia.Paint.kStroke_Style),
+        ]:
+            if line[key]:
+                brush = skia.Paint(
+                    AntiAlias=True, Color=0xFFFFF5D9, Style=style, StrokeWidth=0.55
+                )
+                canvas.drawPath(path_from_commands(line[key]), brush)
+        canvas.restore()
+    canvas.drawLine(32, 476, 388, 476, accent)
+    for i, line in enumerate(notes["guidance"]):
+        text(496 + 13 * i if len(notes["guidance"]) > 4 else 499 + 15 * i, line, 7.4)

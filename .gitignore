@@ -54,3 +54,6 @@ Thumbs.db
 *.pem
 *.key
 *.token
+
+# Studio browser regression dependencies
+node_modules/

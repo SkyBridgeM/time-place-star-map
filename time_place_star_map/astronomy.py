@@ -2,17 +2,21 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
+import logging
 import os
 import platform
 import re
-import shutil
 import urllib.request
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from functools import lru_cache
+from http.client import HTTPException
 from pathlib import Path
-from typing import Any
+from tempfile import TemporaryDirectory
+from threading import Lock
+from typing import Any, Callable
 from zoneinfo import ZoneInfo
 
 import matplotlib
@@ -26,11 +30,29 @@ from skyfield.api import Loader, load_file
 from skyfield.data import hipparcos
 from timezonefinder import TimezoneFinder
 
+from . import __version__, mirrors
+
+HIPPARCOS_SHA256 = "58ceabb104d647160d9437ce6e513a02a036bb4ad9f8879a5a22fd52943616e0"
+HIPPARCOS_SOURCES = (
+    hipparcos.URL,
+    "https://vizier.cfa.harvard.edu/ftp/cats/I/239/hip_main.dat",
+)
+HIPPARCOS_CN = "http://vizier.china-vo.org/ftp/cats/I/239/hip_main.dat"
+DE440S_SHA256 = "c1c7feeab882263fc493a9d5a5b2ddd71b54826cdf65d8d17a76126b260a49f2"
+DE440S_NAIF = "https://naif.jpl.nasa.gov/pub/naif/generic_kernels/spk/planets/de440s.bsp"
+_download_lock = Lock()
+logger = logging.getLogger(__name__)
+
 STELLARIUM_COMMIT = "014fbb5e59233d133c22f9811af96b67d05a95c9"
 STELLARIUM_CONSTELLATIONS_URL = (
     "https://raw.githubusercontent.com/Stellarium/stellarium-skycultures/"
     f"{STELLARIUM_COMMIT}/western/index.json"
 )
+
+STELLARIUM_SHA256 = "a861accd345249a185a5ecfc2a516f34291c0aa52f4bb8d8337ffc53e9cef6b9"
+_SKY_PATH = f"/gh/Stellarium/stellarium-skycultures@{STELLARIUM_COMMIT}/western/index.json"
+STELLARIUM_CDN = "https://cdn.jsdelivr.net" + _SKY_PATH
+STELLARIUM_CN = "https://cdn.jsdmirror.com" + _SKY_PATH
 
 # Stable, public astronomical identifiers for a restrained set of bright-star labels.
 BRIGHT_STAR_NAMES = {
@@ -142,19 +164,293 @@ def cache_dir_from_config(cfg: dict[str, Any]) -> Path:
     return base / "time-place-star-map"
 
 
-def download_file(url: str, dest: Path) -> Path:
-    dest.parent.mkdir(parents=True, exist_ok=True)
-    if dest.exists() and dest.stat().st_size > 0:
-        return dest
-    tmp = dest.with_suffix(dest.suffix + ".part")
-    req = urllib.request.Request(
-        url,
-        headers={"User-Agent": "time-place-star-map/1.4"},
+def _prefer_cn() -> bool:
+    return os.environ.get("TPSM_MIRROR", "").strip().lower() == "cn"
+
+
+DE440S_SIZE = 32726016
+DE440S_PREFIX_SHA256 = "39bfc4dc084b8ee0e3a3aa636c2cee436a6d72789722b04aec2af70270e584c3"
+HIPPARCOS_SIZE = 53316318
+HIPPARCOS_PREFIX_SHA256 = "e12b6570c9a2b2bcbc0bb8b4bd868c67b4e6a39666aadeff233e3644792ba2e2"
+STELLARIUM_SIZE = 107520
+STELLARIUM_PREFIX_SHA256 = "ca0a5d551b3faae13ccfb77bacbf4dc8d55788d0e395ff3a8f4fc70e33572a9e"
+
+ProgressCallback = Callable[[dict[str, Any]], None]
+_progress_lock = Lock()
+_progress_listeners: list[ProgressCallback] = []
+
+
+def add_progress_listener(callback: ProgressCallback) -> None:
+    with _progress_lock:
+        if callback not in _progress_listeners:
+            _progress_listeners.append(callback)
+
+
+def remove_progress_listener(callback: ProgressCallback) -> None:
+    with _progress_lock:
+        if callback in _progress_listeners:
+            _progress_listeners.remove(callback)
+
+
+def offline_dataset_specs(cache_dir: Path | None = None) -> tuple[dict[str, Any], ...]:
+    cache = cache_dir if cache_dir is not None else cache_dir_from_config({})
+    return (
+        {
+            "id": "de440s",
+            "label": "JPL 星历 (DE440s)",
+            "filename": "de440s.bsp",
+            "path": cache / "skyfield" / "de440s.bsp",
+            "expected_bytes": DE440S_SIZE,
+            "sha256": DE440S_SHA256,
+        },
+        {
+            "id": "hipparcos",
+            "label": "Hipparcos 星表",
+            "filename": "hip_main.dat",
+            "path": cache / "skyfield" / "hip_main.dat",
+            "expected_bytes": HIPPARCOS_SIZE,
+            "sha256": HIPPARCOS_SHA256,
+        },
+        {
+            "id": "stellarium",
+            "label": "Stellarium 星座连线",
+            "filename": f"western-{STELLARIUM_COMMIT}.json",
+            "path": cache / "stellarium" / f"western-{STELLARIUM_COMMIT}.json",
+            "expected_bytes": STELLARIUM_SIZE,
+            "sha256": STELLARIUM_SHA256,
+        },
     )
-    with urllib.request.urlopen(req, timeout=90) as response, tmp.open("wb") as f:
-        shutil.copyfileobj(response, f)
-    tmp.replace(dest)
-    return dest
+
+
+def cache_status(
+    cache_dir: Path | None = None, *, verify_hash: bool = True
+) -> dict[str, Any]:
+    """Inspect local astronomy cache status without modifying or deleting any file."""
+    cache = cache_dir if cache_dir is not None else cache_dir_from_config({})
+    datasets = []
+    missing = []
+    corrupted = []
+    for spec in offline_dataset_specs(cache):
+        path: Path = spec["path"]
+        actual_bytes = None
+        if not path.exists():
+            state = "missing"
+            missing.append(spec["filename"])
+        else:
+            try:
+                actual_bytes = path.stat().st_size
+                if verify_hash:
+                    with path.open("rb") as stream:
+                        ok = hashlib.file_digest(stream, "sha256").hexdigest() == spec["sha256"]
+                else:
+                    ok = actual_bytes == spec["expected_bytes"]
+                state = "ready" if ok else "corrupted"
+            except OSError:
+                state = "corrupted"
+            if state == "corrupted":
+                corrupted.append(spec["filename"])
+        datasets.append(
+            {
+                "id": spec["id"],
+                "label": spec["label"],
+                "filename": spec["filename"],
+                "expected_bytes": spec["expected_bytes"],
+                "actual_bytes": actual_bytes,
+                "state": state,
+                "offline_ready": state == "ready",
+            }
+        )
+    ready_count = sum(1 for item in datasets if item["state"] == "ready")
+    return {
+        "offline_ready": ready_count == len(datasets),
+        "ready_count": ready_count,
+        "total_count": len(datasets),
+        "missing": missing,
+        "corrupted": corrupted,
+        "datasets": datasets,
+        "cache_dir": str(cache),
+        "mirror_mode": "cn" if _prefer_cn() else "auto",
+    }
+
+
+def _emit(
+    progress: ProgressCallback | None,
+    stage: str,
+    filename: str,
+    label: str,
+    message: str,
+    *,
+    downloaded: int | None = None,
+    total: int | None = None,
+) -> None:
+    with _progress_lock:
+        listeners = list(_progress_listeners)
+    if progress is None and not listeners:
+        return
+    event = {
+        "stage": stage,
+        "dataset": filename,
+        "label": label,
+        "message": message,
+        "downloaded": downloaded,
+        "total": total,
+    }
+    for cb in ([progress] if progress is not None else []) + listeners:
+        try:
+            cb(event)
+        except Exception:
+            logger.debug("Progress callback failed", exc_info=True)
+
+
+def _download(
+    url: str,
+    target: Path,
+    size: int,
+    *,
+    progress: ProgressCallback | None = None,
+    filename: str = "",
+    label: str = "",
+) -> str:
+    request = urllib.request.Request(
+        url, headers={"User-Agent": f"time-place-star-map/{__version__}"}
+    )
+    digest = hashlib.sha256()
+    with urllib.request.urlopen(request, timeout=30) as response, target.open("wb") as f:
+        header_len = response.headers.get("Content-Length") if hasattr(response, "headers") and response.headers else None
+        total = int(header_len) if header_len and str(header_len).isdigit() else (size if size > 0 else None)
+        downloaded = 0
+        while chunk := response.read(256 * 1024):
+            if f.tell() + len(chunk) > size:
+                raise ValueError("Unexpected file size")
+            digest.update(chunk)
+            f.write(chunk)
+            downloaded += len(chunk)
+            _emit(
+                progress,
+                "downloading",
+                filename or target.name,
+                label or target.name,
+                f"正在下载 {label or target.name}",
+                downloaded=downloaded,
+                total=total,
+            )
+    return digest.hexdigest()
+
+
+def _verified_file(
+    path: Path,
+    sources: tuple[str, ...],
+    digest: str,
+    size: int,
+    prefix_sha256: str,
+    *,
+    label: str | None = None,
+    progress: ProgressCallback | None = None,
+) -> Path:
+    """Never expose a partial or unverified replacement to the renderer."""
+    display = label or path.name
+    with _download_lock:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        _emit(progress, "checking", path.name, display, f"正在检查本地缓存 {display}")
+        was_corrupted = False
+        if path.exists():
+            with path.open("rb") as stream:
+                if hashlib.file_digest(stream, "sha256").hexdigest() == digest:
+                    _emit(progress, "ready", path.name, display, f"{display} 已就绪（可离线使用）")
+                    return path
+            was_corrupted = True
+            logger.warning("SHA-256 mismatch in %s, downloading again", path)
+        stamp = None
+        urls = list(sources)
+        if not _prefer_cn() and len(sources) > 1:
+            _emit(progress, "probing", path.name, display, f"正在为 {display} 测速选源")
+            urls, stamp = mirrors.order(path, sources, size, prefix_sha256)
+        failures = []
+        for url in urls:
+            with TemporaryDirectory(dir=path.parent) as tmp:
+                candidate = Path(tmp) / path.name
+                try:
+                    _emit(
+                        progress,
+                        "downloading",
+                        path.name,
+                        display,
+                        f"正在下载 {display}",
+                        downloaded=0,
+                        total=size if size > 0 else None,
+                    )
+                    actual = _download(
+                        url,
+                        candidate,
+                        size,
+                        progress=progress,
+                        filename=path.name,
+                        label=display,
+                    )
+                    _emit(progress, "verifying", path.name, display, f"正在校验 {display} (SHA-256)")
+                    if actual != digest:
+                        raise ValueError("SHA-256 mismatch")
+                except (OSError, HTTPException, ValueError) as exc:
+                    logger.warning("Download failed from %s: %s", url, exc)
+                    failures.append(f"{url} ({exc})")
+                    continue
+                candidate.replace(path)
+                if stamp is not None:
+                    mirrors.remember(path, urls, stamp, url)
+                logger.info("Verified %s from %s", path.name, url)
+                _emit(progress, "ready", path.name, display, f"{display} 校验通过，可离线使用")
+                return path
+        reason = "本地文件已损坏且重新下载失败" if was_corrupted else "本地缺少该文件且无法联网获取"
+        msg = (
+            f"无法获取通过 SHA-256 校验的 {path.name}（{reason}）。"
+            "已校验的其他缓存文件保持完好，请检查网络后重试（或设置 TPSM_MIRROR=cn）。"
+            + " / ".join(failures)
+        )
+        _emit(progress, "error", path.name, display, msg)
+        raise RuntimeError(msg)
+
+
+def ensure_de440s(loader: Loader, *, progress: ProgressCallback | None = None) -> Path:
+    name = "de440s.bsp"
+    sources = (loader.build_url(name), DE440S_NAIF)
+    if _prefer_cn():
+        sources = sources[::-1]
+    return _verified_file(
+        Path(loader.path_to(name)),
+        sources,
+        DE440S_SHA256,
+        DE440S_SIZE,
+        DE440S_PREFIX_SHA256,
+        label="JPL 星历 (DE440s)",
+        progress=progress,
+    )
+
+
+def ensure_hipparcos(loader: Loader, *, progress: ProgressCallback | None = None) -> Path:
+    sources = (*HIPPARCOS_SOURCES, HIPPARCOS_CN)
+    if _prefer_cn():
+        sources = (HIPPARCOS_CN, *HIPPARCOS_SOURCES)
+    return _verified_file(
+        Path(loader.path_to("hip_main.dat")),
+        sources,
+        HIPPARCOS_SHA256,
+        HIPPARCOS_SIZE,
+        HIPPARCOS_PREFIX_SHA256,
+        label="Hipparcos 星表",
+        progress=progress,
+    )
+
+
+def prepare_data(
+    cache_dir: Path | None = None, *, progress: ProgressCallback | None = None
+) -> dict[str, Any]:
+    """Verify and download all core offline datasets, reporting stage progress."""
+    cache = cache_dir if cache_dir is not None else cache_dir_from_config({})
+    loader = Loader(str(cache / "skyfield"))
+    ensure_de440s(loader, progress=progress)
+    ensure_hipparcos(loader, progress=progress)
+    load_constellation_data(cache, progress=progress)
+    return cache_status(cache, verify_hash=True)
 
 
 def resolve_timezone(event_cfg: dict[str, Any], lat: float, lon: float) -> str:
@@ -307,17 +603,7 @@ def resolve_event(cfg: dict[str, Any]) -> Event:
     )
 
 
-def choose_ephemeris(
-    cfg: dict[str, Any], event: Event, loader: Loader
-) -> tuple[Any, Path, str]:
-    override = (cfg.get("data") or {}).get("ephemeris_path")
-    if override:
-        path = Path(str(override)).expanduser().resolve()
-        if not path.exists():
-            raise FileNotFoundError(f"Configured ephemeris_path does not exist: {path}")
-        return load_file(str(path)), path, path.name
-
-    year = event.utc_dt.year
+def ephemeris_name(year: int) -> str:
     if 1849 <= year <= 2150:
         name = "de440s.bsp"
     elif 1550 <= year <= 2650:
@@ -328,14 +614,44 @@ def choose_ephemeris(
             f"for year {year}. Choose a year within 1550–2650."
         )
 
+    return name
+
+
+def choose_ephemeris(
+    cfg: dict[str, Any], event: Event, loader: Loader
+) -> tuple[Any, Path, str]:
+    override = (cfg.get("data") or {}).get("ephemeris_path")
+    if override:
+        path = Path(str(override)).expanduser().resolve()
+        if not path.exists():
+            raise FileNotFoundError(f"Configured ephemeris_path does not exist: {path}")
+        return load_file(str(path)), path, path.name
+
+    name = ephemeris_name(event.utc_dt.year)
+    if name == "de440s.bsp":
+        path = ensure_de440s(loader)
+        return load_file(str(path)), path, name
     eph = loader(name)
     path = loader.path_to(name)
     return eph, Path(path), name
 
 
-def load_constellation_data(cache_dir: Path) -> tuple[dict[str, Any], Path]:
+def load_constellation_data(
+    cache_dir: Path, *, progress: ProgressCallback | None = None
+) -> tuple[dict[str, Any], Path]:
     path = cache_dir / "stellarium" / f"western-{STELLARIUM_COMMIT}.json"
-    download_file(STELLARIUM_CONSTELLATIONS_URL, path)
+    sources = (STELLARIUM_CONSTELLATIONS_URL, STELLARIUM_CDN, STELLARIUM_CN)
+    if _prefer_cn():
+        sources = (STELLARIUM_CN, STELLARIUM_CDN, STELLARIUM_CONSTELLATIONS_URL)
+    _verified_file(
+        path,
+        sources,
+        STELLARIUM_SHA256,
+        STELLARIUM_SIZE,
+        STELLARIUM_PREFIX_SHA256,
+        label="Stellarium 星座连线",
+        progress=progress,
+    )
     return json.loads(path.read_text(encoding="utf-8")), path
 
 
@@ -473,10 +789,9 @@ def choose_font(text: str) -> str:
 
 
 def safe_star_dataframe(loader: Loader) -> tuple[pd.DataFrame, Path]:
-    with loader.open(hipparcos.URL) as f:
+    path = ensure_hipparcos(loader)
+    with path.open("rb") as f:
         df = hipparcos.load_dataframe(f)
-    # Skyfield caches the basename from the URL.
-    path = Path(loader.path_to(Path(hipparcos.URL).name))
     df = df.dropna(subset=["ra_degrees", "dec_degrees", "magnitude"])
     return df, path
 

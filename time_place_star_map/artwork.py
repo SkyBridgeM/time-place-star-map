@@ -3,14 +3,15 @@
 import base64
 import io
 import math
-import tempfile
+from datetime import datetime
 from functools import lru_cache
+from itertools import groupby, pairwise
 from math import cos, pi, sin
 from pathlib import Path
+from typing import NamedTuple
 
 import matplotlib.pyplot as plt
 import numpy as np
-from fontTools.ttLib import TTFont
 from matplotlib import font_manager
 from matplotlib.collections import LineCollection, PathCollection
 from matplotlib.colors import to_hex, to_rgb, to_rgba
@@ -18,12 +19,15 @@ from matplotlib.font_manager import FontProperties
 from matplotlib.lines import Line2D
 from matplotlib.patches import Circle, PathPatch, Polygon
 from matplotlib.path import Path as MPath
-from matplotlib.textpath import TextPath
+from matplotlib.textpath import TextPath, TextToPath
 from matplotlib.transforms import Affine2D
 from PIL import Image
 from skyfield.api import Star, wgs84
 
 from . import astronomy as r
+from . import fonts as font_pack
+from . import reading
+from .language import NAMES, choose, date_label, direction
 
 
 def paint(c):
@@ -51,11 +55,64 @@ def encode(path, transform):
     return "".join(d)
 
 
+TYPE = {
+    "museum": {"title": "book", "place": "song", "message": "song"},
+    "editorial": {"title": "poster", "place": "medium", "message": "sans"},
+    "celestial": {"title": "kai", "place": "light", "message": "light"},
+    "archive": {"title": "medium", "place": "sans", "message": "thin"},
+}
+SONG = (
+    "Songti SC",
+    "Source Han Serif SC",
+    "Noto Serif CJK SC",
+    "Noto Serif SC",
+    "SimSun",
+)
+SANS = (
+    "PingFang SC",
+    "Microsoft YaHei",
+    "Source Han Sans SC",
+    "Noto Sans CJK SC",
+    "Noto Sans SC",
+    "SimHei",
+)
+FACES = {
+    "book": (SONG + SANS, 700),
+    "song": (SONG + SANS, 400),
+    "light": (SONG + SANS, 300),
+    "poster": (SONG + SANS, 900),
+    "kai": (("Kaiti SC", "KaiTi", "STKaiti") + SONG + SANS, 400),
+    "wenkai": (("LXGW WenKai", "Kaiti SC", "KaiTi") + SONG + SANS, 400),
+    "medium": (SANS + SONG, 600),
+    "sans": (SANS + SONG, 400),
+    "thin": (SANS + SONG, 300),
+}
+
+
+@lru_cache(maxsize=32)
+def faces(style):
+    cached = tuple(
+        FontProperties(fname=str(path))
+        for path in font_pack.cached_cjk_paths(style)
+    )
+    families, weight = FACES[style]
+    available = font_manager.fontManager.get_font_names()
+    system = tuple(
+        FontProperties(family=[name], weight=weight)
+        for name in families
+        if name in available
+    )
+    return cached + system
+
+
 @lru_cache(maxsize=1)
 def font_files():
     files = {}
-    holder = tempfile.TemporaryDirectory(prefix="starmap-fonts-")
-    for k, src, idx in [
+    for key in ("b", "i", "d", "D", "h", "H", "m"):
+        bundled = font_pack.bundled_latin_path(key)
+        if bundled is not None:
+            files[key] = FontProperties(fname=str(bundled))
+    for key, family, index in [
         ("b", "Baskerville", 0),
         ("i", "Baskerville", 2),
         ("d", "Didot", 0),
@@ -65,35 +122,184 @@ def font_files():
         ("c", "Songti", 6),
         ("B", "Songti", 0),
     ]:
-        p = Path("/System/Library/Fonts") / (src + ".ttc")
-        if not p.exists():
-            p = p.parent / "Supplemental" / p.name
-        if p.exists():
-            dest = Path(holder.name) / (k + "-" + str(idx) + ".ttf")
-            with TTFont(p, fontNumber=idx) as font:
-                font.save(dest)
-            files[k] = FontProperties(fname=str(dest))
+        if key in files:
+            continue
+        if key in ("c", "B"):
+            cjk = font_pack.cached_cjk_paths("song" if key == "c" else "book")
+            if cjk:
+                files[key] = FontProperties(fname=str(cjk[0]))
+                continue
+        for root in (
+            Path("/System/Library/Fonts"),
+            Path("/System/Library/Fonts/Supplemental"),
+        ):
+            path = root / (family + ".ttc")
+            if path.exists():
+                try:
+                    face = font_manager.FontPath(str(path), index)
+                    font_manager.get_font(face)
+                    files[key] = FontProperties(fname=face)
+                    break
+                except (OSError, RuntimeError, ValueError):
+                    continue
         else:
-            files[k] = FontProperties(
-                family="DejaVu Sans" if k in "hH" else "DejaVu Serif",
-                weight="bold" if k.isupper() else "normal",
-                style="italic" if k == "i" else "normal",
+            files[key] = FontProperties(
+                family="DejaVu Sans" if key in "hH" else "DejaVu Serif",
+                weight="bold" if key.isupper() else "normal",
+                style="italic" if key == "i" else "normal",
             )
-    files["m"] = FontProperties(family="DejaVu Sans Mono")
-    return files, holder
+    if "m" not in files:
+        files["m"] = FontProperties(family="DejaVu Sans Mono")
+    return files
+
+
+_font_revision = None
+
+
+def sync_font_caches() -> None:
+    """Called under the render lock before using cached glyphs and outlines."""
+    global _font_revision
+    revision = font_pack.font_revision()
+    if revision != _font_revision:
+        clear_font_caches()
+        _font_revision = revision
+
+
+def clear_font_caches() -> None:
+    font_files.cache_clear()
+    faces.cache_clear()
+    font_for.cache_clear()
+    outline.cache_clear()
+    text_bounds.cache_clear()
+
+
+def supports(prop, ch):
+    try:
+        face = font_manager.get_font(font_manager.findfont(prop))
+        if "lastresort" in face.family_name.lower().replace(" ", ""):
+            return False
+        if not face.get_char_index(ord(ch)):
+            return False
+        if not ch.isspace():
+            face.load_char(ord(ch))
+            return bool(len(face.get_path()[0]))
+        return True
+    except (OSError, RuntimeError, ValueError):
+        return False
+
+
+@lru_cache(maxsize=4096)
+def font_for(key, ch):
+    latin, style = key if isinstance(key, tuple) else (key, "song")
+    primary = font_files()[latin]
+    cjk = (
+        r.contains_cjk(ch)
+        or ch in "“”‘’—…"
+        or 0x3000 <= ord(ch) <= 0x303F
+        or ord(ch) >= 0xFF00
+    )
+    candidates = (*faces(style), primary) if cjk else (primary, *faces(style))
+    for prop in candidates:
+        if supports(prop, ch):
+            return prop
+    # Check the actual collection face, not the union of a TTC's cmaps.
+    for entry in font_manager.fontManager.ttflist:
+        prop = FontProperties(fname=font_manager.FontPath(entry.fname, entry.index))
+        if supports(prop, ch):
+            return prop
+    raise r.FontCoverageError(
+        f"缺少字形 {ch} (U+{ord(ch):04X})，请安装支持该字符的字体或换字。"
+    )
 
 
 @lru_cache(maxsize=128)
-def font_for(key, text):
-    prop = font_files()[0][key]
-    if text.isascii() or r.font_supports_text(
-        prop.get_file() or font_manager.findfont(prop), text
-    ):
-        return prop
-    return FontProperties(family=r.choose_font(text))
+def outline(text, font):
+    paths = []
+    x = 0
+    metrics = TextToPath()
+    for prop, chars in groupby(text, lambda ch: font_for(font, ch)):
+        run = "".join(chars)
+        if run.strip():
+            paths.append(TextPath((x, 0), run, size=1, prop=prop))
+        x += (
+            metrics.get_text_width_height_descent(run, prop, False)[0]
+            / prop.get_size_in_points()
+        )
+    return MPath.make_compound_path(*paths)
 
 
 u = 72 / 25.4
+
+
+@lru_cache(maxsize=256)
+def text_bounds(text, font):
+    return outline(text, font).get_extents()
+
+
+def tracked_widths(text, font, size):
+    return [
+        size
+        * (
+            text_bounds(ch, font).width
+            if not ch.isspace()
+            else (1 if ch == "　" else 0.34)
+        )
+        for ch in text
+    ]
+
+
+def balanced_lines(text, font, count):
+    """Balance by glyph advance, preferring nearby word and punctuation breaks."""
+
+    metrics = TextToPath()
+    advances = {
+        ch: metrics.get_text_width_height_descent(ch, font_for(font, ch), False)[0]
+        for ch in set(text)
+    }
+    positions = np.cumsum([0] + [advances[ch] for ch in text])
+    start = 0
+    lines = []
+    for remaining in range(count, 1, -1):
+        target = (positions[-1] - positions[start]) / remaining
+
+        def cost(i, start=start, target=target):
+            distance = abs(positions[i] - positions[start] - target)
+            if text[i] in "。，、；：！？）】”.,!?;:" or text[i - 1] in "（【“":
+                return distance + target
+            if text[i - 1 : i + 1].isascii() and text[i - 1 : i + 1].isalnum():
+                return distance + target * 0.2
+            return distance
+
+        end = min(range(start + 1, len(text) - remaining + 2), key=cost)
+        lines.append(text[start:end])
+        start = end
+    return [*lines, text[start:]]
+
+
+def fit_lettering(text, font, preferred, width, rows=1, track=0, box=None):
+    # A2 design units. Final 8 pt check uses the actual trim scale, excluding bleed.
+    if track:
+        ink = sum(tracked_widths(text, font, preferred))
+        gap = max(0, min(track, (width - ink) / max(1, len(text) - 1)))
+        if gap:
+            return [text], preferred, gap
+    best = None
+    for count in range(1, min(rows, len(text)) + 1):
+        lines = [text] if count == 1 else balanced_lines(text, font, count)
+        if any(not line.strip() for line in lines):
+            continue
+        bounds = [text_bounds(line, font) for line in lines]
+        size = min(preferred, width / max(0.01, *(b.width for b in bounds)))
+        if box or count > 1:
+            height = box[1] - box[0] if box else 32
+            size = min(
+                size, height / (max(b.height for b in bounds) + 1.3 * (count - 1))
+            )
+        if best is None or size > best[1]:
+            best = (lines, size, 0)
+        if size >= min(preferred, 8.5):
+            break
+    return best
 
 
 def layers_for(ax, i):
@@ -177,52 +383,79 @@ def layers_for(ax, i):
     return items
 
 
-def build(event, edition, heading, message, options):
-    ev = event
-    lat, lon = ev.latitude, ev.longitude
-    place = ev.display_place
-    headline = heading or place
-    dt = ev.local_dt
-    precision = "~" if ev.time_precision == "approximate" else ""
-    time = precision + dt.strftime("%H:%M:%S" if dt.second else "%H:%M")
-    offset = "UTC" + ev.utc_offset
-    coords = f"{abs(lat):.3f}° {'N' if lat >= 0 else 'S'}    {abs(lon):.3f}° {'E' if lon >= 0 else 'W'}"
-    stamp = dt.strftime("%d %b %Y").upper()
-    msg = message.strip()
+class Observation(NamedTuple):
+    utc_dt: datetime
+    latitude: float
+    longitude: float
+    timezone: str
+    fold: int
+    cache: Path
+    revision: tuple
+
+
+def sky_for(ev):
     cache = r.cache_dir_from_config({})
+    name = r.ephemeris_name(ev.utc_dt.year)
+    files = (
+        cache / "skyfield" / name,
+        cache / "skyfield/hip_main.dat",
+        cache / "stellarium" / f"western-{r.STELLARIUM_COMMIT}.json",
+    )
+    # Check after first download too, so the very next layout hits the cache.
+    if not all(path.exists() for path in files):
+        loader = r.Loader(str(cache / "skyfield"))
+        r.choose_ephemeris({}, ev, loader)
+        if not files[1].exists():
+            r.ensure_hipparcos(loader)
+        r.load_constellation_data(cache)
+    revision = tuple(
+        (st.st_size, st.st_mtime_ns, st.st_ino) for st in map(Path.stat, files)
+    )
+    return projected_sky(
+        Observation(
+            ev.utc_dt,
+            ev.latitude,
+            ev.longitude,
+            ev.timezone_name,
+            ev.fold,
+            cache,
+            revision,
+        )
+    )
+
+
+@lru_cache(maxsize=8)
+def projected_sky(ev):
+    """Only retain visible stars and small projected arrays, never the observer or artwork."""
+    lat, lon, cache = ev.latitude, ev.longitude, ev.cache
     loader = r.Loader(str(cache / "skyfield"))
     eph, _, eph_name = r.choose_ephemeris({}, ev, loader)
     stars, _ = r.safe_star_dataframe(loader)
-    obs = (eph["earth"] + wgs84.latlon(lat, lon)).at(
-        loader.timescale().from_datetime(ev.utc_dt)
-    )
+    observer = eph["earth"] + wgs84.latlon(lat, lon)
+    obs = observer.at(loader.timescale().from_datetime(ev.utc_dt))
+    sky = reading.observe(ev, eph, observer, obs)
 
     def project(obj):
         alt, az, _ = obs.observe(obj).apparent().altaz()
         x, y, _ = r.sky_project(alt.degrees, az.degrees)
-        return x, -y, alt.degrees
+        return x, -y, alt.degrees, az.degrees
 
-    stars["x"], stars["y"], stars["alt"] = project(Star.from_dataframe(stars))
+    stars["x"], stars["y"], stars["alt"], stars["az"] = project(
+        Star.from_dataframe(stars)
+    )
     sel = stars[(stars.alt >= 0) & (stars.magnitude <= 6.5)].sort_values(
         "magnitude", ascending=False
     )
-    xy = sel[["x", "y"]].values
-    m = sel.magnitude.values
     planets = {}
     for name, keys in r.PLANET_SPECS.items():
         obj = r.body_from_candidates(eph, keys)
         if obj is not None:
-            x, y, a = project(obj)
-            if a >= 0:
-                planets[name] = np.array([x, y])
-    if options.get("moon", True):
-        x, y, a = project(eph["moon"])
-        if a >= 0:
-            planets["Moon"] = np.array([x, y])
-    if options.get("sun", False):
-        x, y, a = project(eph["sun"])
-        if a >= 0:
-            planets["Sun"] = np.array([x, y])
+            _, _, alt, az = project(obj)
+            sky["positions"][name] = (float(alt), float(az))
+    for name, (alt, az) in sky["positions"].items():
+        if alt >= 0:
+            x, y, _ = r.sky_project(alt, az)
+            planets[name] = np.array([x, -y])
     centres = {}
 
     segments = []
@@ -231,7 +464,7 @@ def build(event, edition, heading, message, options):
         for line in const.get("lines", []):
             ids = r.hip_ids_from_poly(line)
             points.extend([k for k in ids if k in sel.index])
-            for i, j in zip(ids, ids[1:]):
+            for i, j in pairwise(ids):
                 if (
                     i in stars.index
                     and j in stars.index
@@ -242,59 +475,401 @@ def build(event, edition, heading, message, options):
                     )
         if len(set(points)) >= 3:
             centres[const["id"][-3:]] = sel.loc[points, ["x", "y"]].values.mean(axis=0)
+
+    def coordgrid():
+        # Fit the equatorial-to-observer rotation to the actual apparent positions.
+        a = np.radians(stars.ra_degrees.values)
+        d = np.radians(stars.dec_degrees.values)
+        eq = np.stack((np.cos(a) * np.cos(d), np.sin(a) * np.cos(d), np.sin(d)), 1)
+        alt = np.radians(stars.alt.values)
+        az = np.arctan2(stars.y.values, stars.x.values)
+        local = np.stack(
+            (np.cos(alt) * np.cos(az), np.cos(alt) * np.sin(az), np.sin(alt)), 1
+        )
+        return np.linalg.lstsq(eq, local, rcond=None)[0]
+
+    from skyfield.framelib import ecliptic_frame
+
+    lam = np.linspace(0, 2 * pi, 5000)
+    xyz = ecliptic_frame.rotation_at(obs.t).T @ np.array(
+        [np.cos(lam), np.sin(lam), 0 * lam]
+    )
+    ra = np.arctan2(xyz[1], xyz[0]) * 12 / pi
+    dec = np.arcsin(xyz[2]) * 180 / pi
+    x, h, alt, _ = project(Star(ra_hours=ra, dec_degrees=dec))
+    return (
+        sel[["x", "y", "magnitude", "alt", "az"]].copy(),
+        planets,
+        sky,
+        segments,
+        centres,
+        coordgrid(),
+        (x, h, alt),
+        eph_name,
+    )
+
+
+def positioned_text(x, s, sz, font, align, track):
+    if not s.strip():
+        return
+    # Text converted to paths for identical cross-platform artwork
+    if track:
+        widths = tracked_widths(s, font, sz)
+        total = sum(widths) + track * (len(s) - 1)
+        x -= total * {"center": 0.5, "left": 0, "right": 1}[align]
+        for ch, w in zip(s, widths):
+            if not ch.isspace():
+                yield from positioned_text(x, ch, sz, font, "left", 0)
+            x += w + track
+        return
+    p = outline(s, font).transformed(Affine2D().scale(sz))
+    q = p.get_extents()
+    dx = {"center": (q.x0 + q.x1) * 0.5, "left": q.x0, "right": q.x1}[align]
+    yield p, x - dx
+
+
+def lettering_layers(ev, edition, heading, message, lang="classic", font_style="default"):
+    place = ev.display_place
+    headline = heading or place
+    msg = message.strip()
+    items = []
+
+    def txt(x, y, s, sz, col, font="h", align="center", track=0):
+        for p, dx in positioned_text(x, s, sz, font, align, track):
+            transform = Affine2D().scale(1, -1).translate(dx, y)
+            items.append(["path", encode(p, transform), [col, 1], None, 0, 20])
+
+    print_sizes = {}
+
+    def lettering(
+        field,
+        x,
+        y,
+        s,
+        sz,
+        col,
+        font,
+        limit,
+        align="center",
+        track=0,
+        rows=1,
+        box=None,
+        role=None,
+    ):
+        if not s.strip():
+            return
+        role = role or ("message" if field == "寄语" else "place")
+        font = font_pack.role_override(font_style, edition, role, font, TYPE[edition][role])
+        lines, size, spacing = fit_lettering(s, font, sz, limit, rows, track, box)
+        print_sizes[field] = min(print_sizes.get(field, size), size)
+        if box or len(lines) > 1:
+            middle = sum(box) / 2 if box else y - sz * 0.34
+            y = middle - (len(lines) - 1) * size * 0.65
+        for line in lines:
+            baseline = y
+            if box or len(lines) > 1:
+                bounds = text_bounds(line, font)
+                baseline += size * sum(bounds.intervaly) / 2
+            txt(x, baseline, line, size, col, font, align, spacing)
+            y += size * 1.3
+
+    def title(s, width, col, font):
+        box = {
+            "museum": (450, 520),
+            "editorial": (18, 103),
+            "celestial": (447, 507),
+        }[edition]
+        lettering(
+            "标题" if heading else "印刷地名",
+            210,
+            0,
+            s,
+            84,
+            col,
+            font,
+            width,
+            rows=3,
+            box=box,
+            role="title",
+        )
+
+    if edition == "museum":
+        ink = "#183a30"
+        lettering("印刷地名", 19, 38, place, 6.8, ink, "c", 280, "left", 2)
+        title(headline, 289, "#162e24", "d")
+        lettering("寄语", 210, 543, msg, 11.2, ink, "c", 380, rows=3)
+    if edition == "editorial":
+        red, ink = "#ce331e", "#24201b"
+        title(headline, 379, red, "D")
+        lettering(
+            "印刷地名",
+            19,
+            119,
+            place
+            if headline.casefold() != place.casefold()
+            else choose(lang, "天文星图", "CELESTIAL ATLAS"),
+            15,
+            ink,
+            "B",
+            280,
+            "left",
+        )
+        lettering("寄语", 19, 567, msg, 11.6, ink, "c", 284, "left", rows=3)
+    if edition == "celestial":
+        gold = "#f6d7a1"
+        lettering(
+            "印刷地名",
+            210,
+            33,
+            place.upper() if lang == "classic" else place,
+            8.5,
+            gold,
+            "b",
+            380,
+        )
+        title(heading or choose(lang, "同一片星空", "Under One Sky"), 343, gold, "d")
+        lettering("寄语", 210, 533, msg, 10.7, "#ffefd9", "c", 380, rows=3)
+    if edition == "archive":
+        fg = "#e0f4e7"
+        lettering(
+            "标题" if heading else "印刷地名",
+            20,
+            32,
+            headline.upper() if lang == "classic" else headline,
+            17,
+            fg,
+            "b",
+            280,
+            "left",
+            role="title",
+        )
+        lettering(
+            "印刷地名",
+            21,
+            48,
+            place
+            if heading and heading.casefold() != place.casefold()
+            else choose(lang, "星图", "STAR ATLAS"),
+            7.2,
+            fg,
+            "c",
+            280,
+            "left",
+        )
+        lettering("寄语", 210, 566, msg, 10.5, fg, "c", 380, rows=3)
+    return {
+        "items": items,
+        "min_scale": {field: 8 / (size * u) for field, size in print_sizes.items()},
+    }
+
+
+def plate_layout(centre, box, w, caption_w, reserved, markers, y, R):
+    """Fit a Museum motif and its optional caption inside the horizon."""
+    for factor in (1, 0.84, 0.68):
+        W = w * factor
+        H = W * (box[3] - box[1]) / (box[2] - box[0])
+        half = max(W, caption_w) / 2
+        extra = 8 if caption_w else 0
+        for inset in (0, 8, 16):
+            x, h = [210, y] + centre * max(
+                0, 1 - inset / max(1, np.linalg.norm(centre))
+            )
+            rect = (x - half, x + half, h - H / 2, h + H / 2 + extra)
+            l, rgt, t, b = rect
+            if math.hypot(abs(x - 210) + half, max(abs(t - y), abs(b - y))) > R - 2:
+                continue
+            if any(
+                l < B + 2 and rgt > A - 2 and t < D + 2 and b > C - 2
+                for A, B, C, D in reserved
+            ):
+                continue
+            if caption_w and any(
+                abs(x - X) < caption_w / 2 + pad and abs(b - 4 - Y) < pad + 4
+                for X, Y, pad in markers
+            ):
+                continue
+            return x, h, W, H, rect
+    return None
+
+
+CELESTIAL_QUALITY = {
+    "thumb": (640, 86, 2),
+    "preview": (1200, 92, 0),
+    "print": (5050, 97, 0),
+}
+
+
+def _celestial_pole(rotation) -> tuple[float, float, float]:
+    # Galactic latitude from the ICRS north galactic pole in local sky coordinates.
+    a, d = np.deg2rad([192.85948, 27.12825])
+    pole = np.array([cos(a) * cos(d), sin(a) * cos(d), sin(d)]) @ rotation
+    return tuple(round(float(v), 9) for v in pole)
+
+
+def _celestial_tile(pole_key: tuple[float, float, float], N: int) -> np.ndarray:
+    R = np.float32(187.0)
+    pole = np.array(pole_key, dtype=np.float32)
+    tile = np.empty((N, N, 3), np.uint8)
+    rng = np.random.default_rng(42)
+    noise = np.zeros((N, N), np.float32)
+    for size, amp in [
+        (13, 0.32),
+        (24, 0.27),
+        (46, 0.23),
+        (96, 0.18),
+        (198, 0.14),
+        (375, 0.12),
+        (800, 0.085),
+        (1750, 0.06),
+        (3300, 0.05),
+    ]:
+        # Scale noise octaves cleanly without upsampling octaves finer than N.
+        octave = min(size, N)
+        sample = rng.normal(size=(octave, octave)).astype(np.float32)
+        if octave != N:
+            sample = np.asarray(
+                Image.fromarray(sample).resize((N, N), Image.Resampling.BICUBIC),
+                dtype=np.float32,
+            )
+        noise += sample * np.float32(amp)
+    X = np.linspace(np.float32(-213.0) / R, np.float32(213.0) / R, N, dtype=np.float32)[
+        None, :
+    ]
+    half_pi = np.float32(pi / 2)
+    eps = np.float32(1e-6)
+    base_rgb = (np.float32(6), np.float32(19), np.float32(38))
+    halo_rgb = (np.float32(10), np.float32(36), np.float32(54))
+    rim_rgb = (np.float32(55), np.float32(110), np.float32(126))
+    sky_rgb = (np.float32(5), np.float32(13), np.float32(31))
+    dusk_rgb = (np.float32(22), np.float32(46), np.float32(71))
+    band_rgb = (np.float32(32), np.float32(36), np.float32(42))
+    core_rgb = (np.float32(65), np.float32(50), np.float32(37))
+    for j in range(0, N, 144):
+        Y = X.T[j : j + 144]
+        rho = np.hypot(X, Y)
+        ang = rho * half_pi
+        lat = (pole[0] * X + pole[1] * Y) * np.sin(ang) / np.maximum(
+            eps, rho
+        ) + pole[2] * np.cos(ang)
+        v = noise[j : j + 144]
+        t = np.abs(lat + np.float32(0.055) * v)
+        halo = np.exp(-np.abs(np.float32(1.0) - rho) * np.float32(29.0))
+        rim = np.exp(-np.abs(np.float32(1.0) - rho) * np.float32(190.0))
+        band = np.exp(-((t / np.float32(0.209)) ** 2)) * np.exp(np.float32(0.72) * v)
+        core = np.exp(-((t / np.float32(0.077)) ** 2)) * np.exp(np.float32(1.14) * v)
+        dusk = (
+            np.float32(0.48)
+            + np.float32(0.42) * Y
+            - np.float32(0.26) * X
+            + np.float32(0.12) * v
+        ) * np.exp(-(((rho - np.float32(0.74)) / np.float32(0.61)) ** 2))
+        inside = (rho <= np.float32(1.0)).astype(np.float32)
+        for i in range(3):
+            val = (
+                base_rgb[i]
+                + halo * halo_rgb[i]
+                + rim * rim_rgb[i]
+                + inside
+                * (
+                    sky_rgb[i]
+                    + dusk * dusk_rgb[i]
+                    + band * band_rgb[i]
+                    + core * core_rgb[i]
+                )
+            )
+            grain = rng.normal(0.0, 0.87, size=val.shape).astype(np.float32)
+            tile[j : j + 144, :, i] = np.clip(val + grain, 0, 255)
+    return tile
+
+
+def _encode_celestial_jpeg(pole_key: tuple[float, float, float], quality: str) -> bytes:
+    size, jpeg_quality, subsampling = CELESTIAL_QUALITY[quality]
+    tile = _celestial_tile(pole_key, size)
+    out = io.BytesIO()
+    Image.fromarray(tile).save(
+        out, format="JPEG", quality=jpeg_quality, subsampling=subsampling
+    )
+    return out.getvalue()
+
+
+@lru_cache(maxsize=16)
+def _celestial_preview_jpeg(pole_key: tuple[float, float, float], quality: str) -> bytes:
+    return _encode_celestial_jpeg(pole_key, quality)
+
+
+@lru_cache(maxsize=3)
+def _celestial_print_jpeg(pole_key: tuple[float, float, float]) -> bytes:
+    return _encode_celestial_jpeg(pole_key, "print")
+
+
+def celestial_texture_jpeg(
+    pole_key: tuple[float, float, float], quality: str = "print"
+) -> bytes:
+    """Return cached JPEG bytes for the procedural Milky Way with isolated print cache."""
+    if quality not in CELESTIAL_QUALITY:
+        raise ValueError(f"Unknown celestial quality tier: {quality!r}")
+    if quality == "print":
+        return _celestial_print_jpeg(pole_key)
+    return _celestial_preview_jpeg(pole_key, quality)
+
+
+def clear_texture_cache() -> None:
+    _celestial_preview_jpeg.cache_clear()
+    _celestial_print_jpeg.cache_clear()
+
+
+def build(event, edition, heading, message, options, *, quality="print", inline_images=True):
+    lang = options.get("language", "classic")
+    font_style = options.get("font_style", "default")
+
+    def label(zh, en, classic=None):
+        return choose(lang, zh, en, classic)
+
+    def compass(key):
+        return direction(lang, key)
+
+    ev = event
+    lat, lon = ev.latitude, ev.longitude
+    dt = ev.local_dt
+    precision = "~" if ev.time_precision == "approximate" else ""
+    time = precision + dt.strftime("%H:%M:%S" if dt.second else "%H:%M")
+    offset = "UTC" + ev.utc_offset
+    coords = f"{abs(lat):.3f}° {compass('N' if lat >= 0 else 'S')}    {abs(lon):.3f}° {compass('E' if lon >= 0 else 'W')}"
+    stamp = date_label(dt, lang, dt.strftime("%d %b %Y").upper())
+    sel, bodies, sky, segments, centres, rotation, ecliptic, eph_name = sky_for(ev)
+    xy = sel[["x", "y"]].values
+    m = sel.magnitude.values
+    daylight = sky["light"] == "白昼"
+    used = []
+    plates = []
+    planets = bodies.copy()
+    if not options.get("moon", True):
+        planets.pop("Moon", None)
+    if not options.get("sun", False):
+        planets.pop("Sun", None)
+    words = lettering_layers(ev, edition, heading, message, lang, font_style)
     f = plt.figure(figsize=(426 / 25.4, 600 / 25.4))
     ax = f.add_axes([0, 0, 1, 1], xlim=(-3, 423), ylim=(597, -3))
     ax.axis("off")
 
     def width(s, sz, font):
         return (
-            TextPath((0, 0), s, size=sz, prop=font_for(font, s)).get_extents().width
+            outline(s, font).transformed(Affine2D().scale(sz)).get_extents().width
             if s.strip()
             else 0
         )
 
     def txt(x, y, s, sz, col, font="h", align="center", track=0):
-        if not s.strip():
-            return
-        if not track:
-            available = (
-                2 * min(x, 420 - x) - 14
-                if align == "center"
-                else (420 - x - 16 if align == "left" else x - 16)
+        for p, dx in positioned_text(x, s, sz, font, align, track):
+            ax.add_patch(
+                PathPatch(
+                    p,
+                    transform=Affine2D().scale(1, -1).translate(dx, y) + ax.transData,
+                    fc=col,
+                    ec="none",
+                    zorder=20,
+                )
             )
-            if y > 430 or y < 55 or sz > 12:
-                if align != "center":
-                    available = min(available, 180 if sz < 12 else 260)
-                sz *= min(1, available / max(0.01, width(s, sz, font)))
-        # Text converted to paths for identical cross-platform artwork
-        if track:
-            widths = [
-                TextPath((0, 0), ch, size=sz, prop=font_for(font, ch))
-                .get_extents()
-                .width
-                if ch != " "
-                else sz * 0.34
-                for ch in s
-            ]
-            total = sum(widths) + track * (len(s) - 1)
-            x -= total * {"center": 0.5, "left": 0, "right": 1}[align]
-            for ch, w in zip(s, widths):
-                if ch != " ":
-                    txt(x, y, ch, sz, col, font, "left")
-                x += w + track
-            return
-        p = TextPath((0, 0), s, size=sz, prop=font_for(font, s))
-        q = p.get_extents()
-        dx = {"center": (q.x0 + q.x1) * 0.5, "left": q.x0, "right": q.x1}[align]
-        ax.add_patch(
-            PathPatch(
-                p,
-                transform=Affine2D().scale(1, -1).translate(x - dx, y) + ax.transData,
-                fc=col,
-                ec="none",
-                zorder=20,
-            )
-        )
 
     def circ(x, y, R, c, lw=0.2, fill="none", a=1, z=2):
         o = Circle((x, y), R, edgecolor=c, facecolor=fill, lw=lw * u, alpha=a, zorder=z)
@@ -318,34 +893,6 @@ def build(event, edition, heading, message, options):
             )
         ax.add_collection(
             LineCollection(lines, colors=c, linewidths=0.18 * u, zorder=8)
-        )
-
-    def title(s, width, col, font):
-        sz = min(
-            84,
-            width
-            / TextPath((0, 0), s, size=1, prop=font_for(font, s)).get_extents().width,
-        )
-        p = TextPath((0, 0), s, size=sz, prop=font_for(font, s)).get_extents()
-        target = {
-            "museum": (450, 520),
-            "editorial": (18, 115),
-            "celestial": (447, 507),
-        }[edition]
-        sz *= min(1, (target[1] - target[0]) / p.height)
-        txt(
-            210,
-            (target[0] + target[1]) / 2
-            + sum(
-                TextPath((0, 0), s, size=sz, prop=font_for(font, s))
-                .get_extents()
-                .intervaly
-            )
-            / 2,
-            s,
-            sz,
-            col,
-            font,
         )
 
     def graticule(y, R, c, a):
@@ -437,37 +984,62 @@ def build(event, edition, heading, message, options):
         for n, v in planets.items():
             x, h = P + R * v
             co = ["#f3d192", "#fff7e4", "#ffdc99", "#ffb15e"][k]
-            circ(x, h, 1.65 if n == "Jupiter" else 1.1, "none", 0, co, z=10)
-            if k in (0, 1, 3):
-                circ(x, h, 2.6, co, 0.24, z=10)
+            if n == "Moon":
+                radius = 4.8
+                circ(x, h, radius, fg, 0.28, "#132334", z=11)
+                points = reading.lunar_shape(sky["fraction"], sky["angle"])
+                ax.add_patch(
+                    Polygon(points * radius + [x, h], fc=fg, ec="none", zorder=12)
+                )
+                boxes.append((x - 5, x + 5, h - 5, h + 5))
+            elif n == "Sun":
+                circ(x, h, 2.4, "none", 0, co, z=10)
+                for t in np.arange(12) * pi / 6:
+                    line(
+                        x + 3 * cos(t),
+                        h + 3 * sin(t),
+                        x + 4 * cos(t),
+                        h + 4 * sin(t),
+                        co,
+                        0.36,
+                        z=10,
+                    )
+                boxes.append((x - 4, x + 4, h - 4, h + 4))
+            else:
+                circ(x, h, 1.65 if n == "Jupiter" else 1.1, "none", 0, co, z=10)
+                if k in (0, 1, 3):
+                    circ(x, h, 2.6, co, 0.24, z=10)
             if k == 3 and options.get("labels", True):
-                identify(x, h, n.upper(), co, "m", 3.7)
+                identify(x, h, label(NAMES[n], n.upper()), co, "m", 3.7)
         if k == 3 and options.get("labels", True):
             for idx, n in r.BRIGHT_STAR_NAMES.items():
                 if idx not in sel.index or sel.at[idx, "magnitude"] > 1.28:
                     continue
                 x, h = P + R * sel.loc[idx, ["x", "y"]].values
-                identify(x, h, n, fg, "h", 4.25)
-
-    def coordgrid():
-        # Fit the equatorial-to-observer rotation to the actual apparent positions.
-        a = np.radians(stars.ra_degrees.values)
-        d = np.radians(stars.dec_degrees.values)
-        eq = np.stack((np.cos(a) * np.cos(d), np.sin(a) * np.cos(d), np.sin(d)), 1)
-        alt = np.radians(stars.alt.values)
-        az = np.arctan2(stars.y.values, stars.x.values)
-        local = np.stack(
-            (np.cos(alt) * np.cos(az), np.cos(alt) * np.sin(az), np.sin(alt)), 1
-        )
-        return np.linalg.lstsq(eq, local, rcond=None)[0]
+                identify(x, h, label(NAMES[n], n), fg, "h", 4.25)
 
     def museum():
         ink = "#183a30"
         gold = "#907243"
         cream = "#faf1d9"
-        txt(19, 26, "A T L A S   C A E L E S T I S", 6.0, ink, "b", "left")
-        txt(19, 38, place, 6.8, ink, "c", "left", 2)
-        txt(401, 27, dt.strftime("%d %B %Y"), 9, ink, "i", "right")
+        txt(
+            19,
+            26,
+            label("天文星图", "CELESTIAL ATLAS", "A T L A S   C A E L E S T I S"),
+            6.0,
+            ink,
+            "b",
+            "left",
+        )
+        txt(
+            401,
+            27,
+            date_label(dt, lang, dt.strftime("%d %B %Y"), True),
+            8 if lang == "both" else 9,
+            ink,
+            "i",
+            "right",
+        )
         txt(401, 38, time + "  " + offset, 5.3, ink, "b", "right", 0.7)
         y = 245
         R = 172
@@ -482,33 +1054,80 @@ def build(event, edition, heading, message, options):
             txt(
                 210 - (R + 10.5) * sin(a),
                 y - (R + 10.5) * cos(a) + 1.55,
-                {0: "N", 6: "E", 12: "S", 18: "W"}.get(j, str(15 * j) + "°"),
-                5.9 if not j % 6 else 4.8,
+                compass("NESW"[j // 6]) if j % 6 == 0 else str(15 * j) + "°",
+                (4.3 if lang == "both" else 5.9) if not j % 6 else 4.8,
                 ink,
                 "b",
             )
         # Each sprite is a decorative print layer behind the catalogue symbols.
-        sheet = Image.open(Path(__file__).with_name("studio") / "atlas.png").convert(
-            "L"
-        )
-        used = []
-        for box, key, name, w in [
+        expanded = options.get("expanded", lang != "classic")
+        motifs = [
             ((0, 0, 640, 555), "UMa", "Ursa Major", 88),
             ((640, 0, 1280, 555), "Cyg", "Cygnus", 76),
             ((0, 560, 560, 1280), "Ori", "Orion", 75),
             ((568, 565, 1280, 1280), "Peg", "Pegasus", 103),
-        ]:
+        ]
+        if expanded:
+            motifs.extend(
+                [
+                    ((8, 48, 405, 350), "Leo", "Leo", 78),
+                    ((485, 40, 765, 384), "Lyr", "Lyra", 44),
+                    ((837, 64, 1250, 340), "Tau", "Taurus", 70),
+                    ((15, 435, 395, 799), "Sco", "Scorpius", 75),
+                    ((433, 438, 815, 789), "Car", "Carina", 70),
+                    ((846, 431, 1246, 790), "Pav", "Pavo", 65),
+                    ((13, 833, 407, 1225), "Phe", "Phoenix", 62),
+                    ((420, 884, 834, 1170), "Dor", "Dorado", 58),
+                    ((848, 834, 1232, 1214), "Aql", "Aquila", 58),
+                ]
+            )
+        modern = expanded or lang != "classic"
+        sheets = {}
+        reserved = []
+        markers = [
+            (*([210, y] + v * R), 6 if n == "Moon" else 4) for n, v in planets.items()
+        ]
+        markers += [(*point, 3) for point in ([210, y] + xy[m < 1.5] * R)]
+        for i, (box, key, name, w) in enumerate(motifs):
             if key not in centres or not options.get("engravings", True):
                 continue
             centre = centres[key] * R
-            centre *= min(1, (R - w * 0.59) / max(1, np.linalg.norm(centre)))
-            x = 210 + centre[0]
-            h = y + centre[1]
-            if any(math.hypot(x - a, h - b) < (w + c) * 0.44 for a, b, c in used):
-                continue
+            if modern:
+                # Keep the image tied to the visible asterism, shrinking near
+                # the rim. Reserve the full rectangle including its caption.
+                caption = (
+                    label(NAMES[name], name) if options.get("labels", True) else ""
+                )
+                caption_w = width(caption, 5.5, "i")
+                layout = plate_layout(
+                    centre, box, w, caption_w, reserved, markers, y, R
+                )
+                if layout is None:
+                    continue
+                x, h, w, H, rect = layout
+                reserved.append(rect)
+            else:
+                centre *= min(1, (R - w * 0.59) / max(1, np.linalg.norm(centre)))
+                x, h = [210, y] + centre
+                if any(math.hypot(x - a, h - b) < (w + c) * 0.44 for a, b, c in used):
+                    continue
+                H = w * (box[3] - box[1]) / (box[2] - box[0])
+                caption = (
+                    name
+                    if options.get("labels", True)
+                    and math.hypot(x - 210, h + H * 0.5 + 4 - y) < R - 10
+                    else ""
+                )
             used.append((x, h, w))
-            H = w * (box[3] - box[1]) / (box[2] - box[0])
-            mask = np.asarray(sheet.crop(box)) / 255
+            plates.append(
+                {"key": key, "caption": caption, "rect": rect if modern else None}
+            )
+            file = "atlas.png" if i < 4 else "seasons.png"
+            if file not in sheets:
+                sheets[file] = Image.open(
+                    Path(__file__).with_name("studio") / file
+                ).convert("L")
+            mask = np.asarray(sheets[file].crop(box)) / 255
             inkplate = np.empty((*mask.shape, 4))
             inkplate[:, :, :3] = to_rgb("#ffe6ac")
             inkplate[:, :, 3] = np.maximum(0, mask - 0.025) ** 0.84 * 0.9
@@ -517,128 +1136,69 @@ def build(event, edition, heading, message, options):
                 extent=(x - w / 2, x + w / 2, h + H / 2, h - H / 2),
                 zorder=3.5,
             )
-            if (
-                options.get("labels", True)
-                and math.hypot(x - 210, h + H * 0.5 + 4 - y) < R - 10
-            ):
-                txt(x, h + H * 0.5 + 4, name, 5.5, cream, "i")
+            if caption:
+                txt(x, h + H * 0.5 + (5.7 if modern else 4), caption, 5.5, cream, "i")
         chart(y, R, 0)
-        title(headline, 289, "#162e24", "d")
-        txt(210, 543, msg, 11.2, ink, "c")
         txt(210, 570, coords, 5.7, gold, "b", track=0.92)
 
     def editorial():
         red = "#ce331e"
         ink = "#24201b"
-        title(headline, 379, red, "D")
         txt(
             19,
-            119,
-            place if headline.casefold() != place.casefold() else "CELESTIAL ATLAS",
-            15,
+            131,
+            label(
+                sky["light"],
+                {"白昼": "DAY SKY", "夜间": "NIGHT SKY"}.get(sky["light"], "TWILIGHT"),
+            ),
+            5.2,
             ink,
-            "B",
+            "H",
             "left",
+            0.8,
         )
-        txt(19, 131, "NIGHT SKY", 5.2, ink, "H", "left", 0.8)
-        txt(401, 119, dt.strftime("%d.%m.%Y"), 9.6, ink, "H", "right")
+        date = date_label(dt, lang, dt.strftime("%d.%m.%Y"))
+        txt(
+            401,
+            119,
+            date,
+            min(9.6, 94 / width(date, 1, "H")),
+            ink,
+            "H",
+            "right",
+        )
         txt(401, 131, time + "  " + offset, 5.6, ink, "h", "right", 0.45)
         circ(210, 329, 192, red, 0.2, red)
         chart(329, 192, 1)
         line(19, 541, 401, 541, ink, 0.38)
-        txt(19, 567, msg, 11.6, ink, "c", "left")
-        txt(401, 566, coords, 6.4, red, "H", "right")
+        txt(401, 566, coords, 5.5 if lang == "both" else 6.4, red, "H", "right")
+
+    celestial_pole = None
 
     def celestial():
+        nonlocal celestial_pole
         y = 239
         R = 187
-        # Galactic latitude from the ICRS north galactic pole in local sky coordinates.
-        a, d = np.deg2rad([192.85948, 27.12825])
-        pole = np.array([cos(a) * cos(d), sin(a) * cos(d), sin(d)]) @ coordgrid()
-        N = 5050
-        tile = np.empty((N, N, 3), np.uint8)
-        rng = np.random.default_rng(42)
-        noise = np.zeros((N, N), np.float32)
-        for size, amp in [
-            (13, 0.32),
-            (24, 0.27),
-            (46, 0.23),
-            (96, 0.18),
-            (198, 0.14),
-            (375, 0.12),
-            (800, 0.085),
-            (1750, 0.06),
-            (3300, 0.05),
-        ]:
-            noise += (
-                np.asarray(
-                    Image.fromarray(rng.normal(size=(size, size)).astype("f")).resize(
-                        (N, N), Image.Resampling.BICUBIC
-                    )
-                )
-                * amp
-            )
-        X = np.linspace(-213 / R, 213 / R, N, dtype=np.float32)[None, :]
-        for j in range(0, N, 144):
-            Y = X.T[j : j + 144]
-            rho = np.hypot(X, Y)
-            ang = rho * pi / 2
-            lat = (pole[0] * X + pole[1] * Y) * np.sin(ang) / np.maximum(
-                0.000001, rho
-            ) + pole[2] * np.cos(ang)
-            v = noise[j : j + 144]
-            t = np.abs(lat + 0.055 * v)
-            halo = np.exp(-np.abs(1 - rho) * 29)
-            rim = np.exp(-np.abs(1 - rho) * 190)
-            band = np.exp(-((t / 0.209) ** 2)) * np.exp(0.72 * v)
-            core = np.exp(-((t / 0.077) ** 2)) * np.exp(1.14 * v)
-            dusk = (0.48 + 0.42 * Y - 0.26 * X + 0.12 * v) * np.exp(
-                -(((rho - 0.74) / 0.61) ** 2)
-            )
-            for i in range(3):
-                val = (
-                    [6, 19, 38][i]
-                    + halo * [10, 36, 54][i]
-                    + rim * [55, 110, 126][i]
-                    + (rho <= 1)
-                    * (
-                        [5, 13, 31][i]
-                        + dusk * [22, 46, 71][i]
-                        + band * [32, 36, 42][i]
-                        + core * [65, 50, 37][i]
-                    )
-                )
-                tile[j : j + 144, :, i] = np.clip(
-                    val + rng.normal(0, 0.87, size=val.shape), 0, 255
-                )
-        ax.imshow(
-            tile, extent=(-3, 423, y + 213, y - 213), interpolation="none", zorder=0
-        )
+        celestial_pole = _celestial_pole(rotation)
         chart(y, R, 2)
         circ(210, y, R, "#b4e3ff", 0.27, a=0.76)
         gold = "#f6d7a1"
-        txt(210, 33, place.upper(), 8.5, gold, "b")
-        title(heading or "Under One Sky", 343, gold, "d")
-        txt(210, 533, msg, 10.7, "#ffefd9", "c")
         txt(210, 567, stamp + "   ·   " + time + "   " + offset, 7, gold, "b")
 
     def archive():
         fg = "#e0f4e7"
         a = "#ffb360"
         g = "#7fc3bc"
-        txt(20, 32, headline.upper(), 17, fg, "b", "left")
+        date = date_label(dt, lang, dt.strftime("%Y.%m.%d"))
         txt(
-            21,
-            48,
-            place
-            if heading and heading.casefold() != place.casefold()
-            else "STAR ATLAS",
-            7.2,
-            fg,
-            "c",
-            "left",
+            400,
+            29,
+            date,
+            min(8, 92 / width(date, 1, "m")),
+            a,
+            "m",
+            "right",
         )
-        txt(400, 29, dt.strftime("%Y.%m.%d"), 8, a, "m", "right")
         txt(400, 46, time + "  " + offset, 6, fg, "m", "right")
         y = 253
         R = 172
@@ -651,20 +1211,12 @@ def build(event, edition, heading, message, options):
             txt(
                 210 - 187 * sin(t),
                 y - 187 * cos(t) + 2,
-                {0: "N", 6: "E", 12: "S", 18: "W"}.get(j, str(j * 15) + "°"),
+                compass("NESW"[j // 6]) if j % 6 == 0 else str(15 * j) + "°",
                 7 if not j % 6 else 4.9,
                 a if not j % 6 else g,
                 "m",
             )
-        from skyfield.framelib import ecliptic_frame
-
-        lam = np.linspace(0, 2 * pi, 5000)
-        xyz = ecliptic_frame.rotation_at(obs.t).T @ np.array(
-            [np.cos(lam), np.sin(lam), 0 * lam]
-        )
-        ra = np.arctan2(xyz[1], xyz[0]) * 12 / pi
-        dec = np.arcsin(xyz[2]) * 180 / pi
-        x, h, alt = project(Star(ra_hours=ra, dec_degrees=dec))
+        x, h, alt = ecliptic
         ax.plot(
             210 + R * x,
             np.where(alt >= 0, y + R * h, np.nan),
@@ -675,15 +1227,23 @@ def build(event, edition, heading, message, options):
         chart(y, R, 3)
         line(20, 462, 400, 462, g, 0.32)
         for x, k, v in [
-            (20, "LATITUDE", f"{abs(lat):.3f}° " + ("N" if lat >= 0 else "S")),
-            (151, "LONGITUDE", f"{abs(lon):.3f}° " + ("E" if lon >= 0 else "W")),
-            (289, "STARS  ≤  6.5 MAG", f"{len(sel):,}"),
+            (
+                20,
+                label("纬度", "LATITUDE"),
+                f"{abs(lat):.3f}° " + compass("N" if lat >= 0 else "S"),
+            ),
+            (
+                151,
+                label("经度", "LONGITUDE"),
+                f"{abs(lon):.3f}° " + compass("E" if lon >= 0 else "W"),
+            ),
+            (289, label("恒星 ≤ 6.5 等", "STARS  ≤  6.5 MAG"), f"{len(sel):,}"),
         ]:
             txt(x, 478, k, 5, g, "m", "left", 0.36)
             txt(x, 496, v, 10.2, fg, "m", "left")
         line(20, 509, 400, 509, g, 0.26)
         line(20, 525, 38, 525, a, 0.64)
-        txt(43, 527, "ECLIPTIC", 5.5, a, "m", "left")
+        txt(43, 527, label("黄道", "ECLIPTIC"), 5.5, a, "m", "left")
         txt(
             400,
             527,
@@ -693,17 +1253,33 @@ def build(event, edition, heading, message, options):
             "m",
             "right",
         )
-        txt(210, 566, msg, 10.5, fg, "c")
 
     try:
         fn = (museum, editorial, celestial, archive)
         k = ("museum", "editorial", "celestial", "archive").index(edition)
         fn[k]()
-        return dict(
-            items=layers_for(ax, k),
-            stars=len(sel),
-            utc=ev.utc_dt.isoformat(),
-            bodies=list(planets),
-        )
+        items = layers_for(ax, k)
+        if celestial_pole is not None:
+            if inline_images:
+                jpeg = celestial_texture_jpeg(celestial_pole, quality)
+                src = "data:image/jpeg;base64," + base64.b64encode(jpeg).decode()
+            else:
+                src = None
+            items.insert(0, ["img", -3, 26, 426, 426, src])
+        result = {
+            "items": items + words["items"],
+            "word_count": len(words["items"]),
+            "daylight": daylight,
+            "sky": sky,
+            "reading": reading.notes(ev, sky, sel, planets, edition, options, used),
+            "min_scale": words["min_scale"],
+            "plates": plates,
+            "stars": len(sel),
+            "utc": ev.utc_dt.isoformat(),
+            "bodies": list(planets),
+        }
+        if celestial_pole is not None and not inline_images:
+            result["celestial_pole"] = celestial_pole
+        return result
     finally:
         plt.close(f)

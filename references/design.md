@@ -14,9 +14,12 @@ Choose `studio.palette` from `original`, `pine`, `blue`, `clay`, `wine`, or `mon
 ```yaml
 studio:
   edition: museum
+  language: both
   inks: ["#f6efdc", "#183a30", "#fff2ca", "#162e24", "#907243", "#ffe6ac"]
-  options: {lines: true, labels: true, engravings: true, moon: true, sun: false}
+  options: {lines: true, labels: true, engravings: true, expanded: true, moon: true, sun: false}
 ```
+
+Set `studio.language` to `zh`, `en`, `both` or `classic` (default). Classic retains original labels and Chinese notes. Other modes change generated captions and reading text, including PDF page two. Preserve all personal wording and supply a local font covering the chosen scripts. Set `studio.options.expanded` explicitly for the 13-motif Museum collection. If omitted, classic uses four and other languages use thirteen. Saved `studio.frame` settings only affect Studio preview.
 
 Engravings apply to Museum, labels to Museum and Archive, and constellation lines to all but Celestial. Moon and Sun appear only above the horizon. The Milky Way and engravings are decorative.
 

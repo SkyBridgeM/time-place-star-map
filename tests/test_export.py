@@ -151,3 +151,13 @@ def test_cli_only_writes_requested_file_and_preserves_existing(
     with pytest.raises(SystemExit):
         cli.main()
     assert (tmp_path / "map.pdf").read_bytes() == before
+
+
+@pytest.mark.parametrize("fmt", ["pdf", "png"])
+def test_small_lettering_rejected_at_trim_size(config, monkeypatch, fmt):
+    monkeypatch.setattr(
+        render, "build", lambda *args: {"items": [], "min_scale": {"寄语": 0.505}}
+    )
+    config["print"] = {"paper_size": "A4", "bleed_mm": 3}
+    with pytest.raises(ValueError, match="寄语.*8 pt"):
+        generate(config, (fmt,))

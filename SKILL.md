@@ -11,7 +11,7 @@ Render the sky with the local Python generator. It shares the four Studio editio
 ## Resolve the moment
 
 - Use the supplied Studio project if present. Otherwise collect only missing date, local time and place. Do not infer a time from an occasion. For an agreed approximation, set `event.time_precision: approximate`.
-- Use reliable coordinates and an IANA time zone when available. Omitting both coordinates sends the place name to Nominatim. For private locations prefer coordinates. When multiple candidates match, clarify the location, then supply coordinates. For repeated or skipped times, follow [astronomy](references/astronomy.md).
+- Use reliable coordinates and an IANA time zone when available. Missing coordinates trigger an offline city search. Only use `--online` for a plain configuration when the user explicitly requests sending the query to Nominatim. For private locations prefer coordinates. When multiple candidates match, clarify the location, then supply coordinates. For repeated or skipped times, follow [astronomy](references/astronomy.md).
 - Use [the example](examples/example-config.yaml) as a schema. Replace every sample value with the actual observation. Quote dates and clock times in YAML. Keep the request file in temporary storage.
 
 ## Design and export
@@ -27,5 +27,7 @@ python scripts/generate.py --config REQUEST.yaml --format png --output OUTPUT_ST
 ```
 
 - Replace the paths with the actual request or Studio project and an unused output stem. Use `png` for viewing or sharing, `pdf` for printing, and `both` only when requested.
+- Set `studio.language` to `zh`, `en`, `both` or `classic` for generated wording. Preserve personal text verbatim. Use `studio.options.expanded: true` for the larger Museum collection. Frame settings are preview only.
+- For an optional sky reading and legend on PDF page two, use `print.reading_page: true`. Preserve saved project settings. New projects default to one page. PNG remains artwork only. Positions describe geometric altitude and azimuth without atmospheric refraction.
 - Read the returned paths. Check the artwork for clipped or missing text, contrast and legibility. The generator checks file dimensions and PDF trim. If data or font loading fails, report the missing prerequisite instead of fabricating a sky.
 - Deliver only the requested PNG or PDF files, with an inline image when supported. Mention an approximate time if used. Keep configs, logs, and intermediate assets out of the delivery.

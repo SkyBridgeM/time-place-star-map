@@ -48,11 +48,11 @@ def test_search_returns_multiple_candidates_and_resolution_does_not_pick_first(
 
     monkeypatch.setattr("geopy.geocoders.Nominatim", FakeGeocoder)
     engine = StarMapEngine()
-    candidates = engine.search_locations("Cambridge")
+    candidates = engine.search_locations("Cambridge", mode="online")
     assert len(candidates) == 2
     assert all(isinstance(item, LocationCandidate) for item in candidates)
     with pytest.raises(AmbiguousLocationError) as error:
-        engine.resolve_location("Cambridge")
+        engine.resolve_location("Cambridge", mode="online")
     assert len(error.value.candidates) == 2
     selected = engine.resolve_location(candidates[1])
     assert selected.latitude == pytest.approx(42.3736)
@@ -77,7 +77,7 @@ def test_location_search_is_cached(monkeypatch: pytest.MonkeyPatch) -> None:
 
     monkeypatch.setattr("geopy.geocoders.Nominatim", FakeGeocoder)
     engine = StarMapEngine()
-    first = engine.search_locations(" Greenwich ")
-    second = engine.search_locations("greenwich")
+    first = engine.search_locations(" Greenwich ", mode="online")
+    second = engine.search_locations("greenwich", mode="online")
     assert first == second
     assert calls["count"] == 1

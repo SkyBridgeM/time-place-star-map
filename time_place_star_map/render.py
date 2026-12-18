@@ -1,8 +1,10 @@
 """Shared project validation and artwork generation."""
 
-from .artwork import build
+from .artwork import CELESTIAL_QUALITY, build, lettering_layers, sync_font_caches
 from .astronomy import resolve_event
 from .engine import StarMapEngine
+from .fonts import FONT_STYLES
+from .language import LANGUAGES
 
 EDITIONS = ("museum", "editorial", "celestial", "archive")
 
@@ -24,6 +26,10 @@ def project_config(doc):
         )
     if cfg["studio"].get("edition") not in EDITIONS:
         raise ValueError("Unknown Studio edition.")
+    if cfg["studio"].get("language", "classic") not in LANGUAGES:
+        raise ValueError("未知印刷语言。")
+    if cfg["studio"].get("font_style", "default") not in FONT_STYLES:
+        raise ValueError("未知字体气质。")
     return cfg
 
 
@@ -64,10 +70,13 @@ def moment(engine, fields):
     return event, offsets
 
 
-def render(engine, payload):
+def render(engine, payload, *, words_only=False, inline_images=True):
     edition = payload.get("edition")
     if edition not in EDITIONS:
         raise ValueError("请指定版式。")
+    quality = payload.get("quality", "print")
+    if quality not in CELESTIAL_QUALITY:
+        raise ValueError("未知渲染质量等级。")
     event, offsets = moment(engine, payload.get("event"))
     if offsets and event.get("fold") is None and not event.get("utc_offset"):
         return {"offsets": offsets}
@@ -76,15 +85,40 @@ def render(engine, payload):
     message = str(payload.get("message") or "")
     if len(heading) > 80 or len(message) > 160 or "\n" in message:
         raise ValueError("请使用 80 字以内标题及 160 字以内单行寄语。")
+    language = payload.get("language", "classic")
+    if language not in LANGUAGES:
+        raise ValueError("未知印刷语言。")
+    font_style = payload.get("font_style", "default")
+    if font_style not in FONT_STYLES:
+        raise ValueError("未知字体气质。")
     options = payload.get("options", {})
     if not isinstance(options, dict) or any(
-        k not in ("lines", "labels", "engravings", "moon", "sun")
+        k not in ("lines", "labels", "engravings", "moon", "sun", "expanded")
         or not isinstance(v, bool)
         for k, v in options.items()
     ):
         raise ValueError("显示选项无效。")
     with StarMapEngine._global_render_lock:
-        result = build(resolved, edition, heading, message, options)
+        sync_font_caches()
+        if words_only:
+            return lettering_layers(
+                resolved, edition, heading, message, language, font_style
+            )
+        build_options = options | {"language": language}
+        if font_style != "default":
+            build_options["font_style"] = font_style
+        if inline_images and quality == "print":
+            result = build(resolved, edition, heading, message, build_options)
+        else:
+            result = build(
+                resolved,
+                edition,
+                heading,
+                message,
+                build_options,
+                quality=quality,
+                inline_images=inline_images,
+            )
     result.update(
         timezone=resolved.timezone_name,
         offset=resolved.utc_offset,

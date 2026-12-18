@@ -1,0 +1,10 @@
+{
+  "name": "time-place-star-map-qa",
+  "private": true,
+  "scripts": {
+    "test:studio": "python -m scripts.run_studio"
+  },
+  "devDependencies": {
+    "playwright": "1.66.0"
+  }
+}

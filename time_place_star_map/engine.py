@@ -8,7 +8,9 @@ import traceback
 from typing import Any, Mapping
 from zoneinfo import ZoneInfo
 
+from . import __version__
 from . import astronomy as renderer
+from .cities import search_offline_cities
 from .errors import (
     AmbiguousLocationError,
     LocationError,
@@ -56,21 +58,26 @@ class StarMapEngine:
     def __init__(
         self,
         *,
-        geocoder_user_agent="time-place-star-map/1.4",
+        geocoder_user_agent=f"time-place-star-map/{__version__}",
         geocoder_timeout=15,
         geocoder=None,
     ):
         self.geocoder_user_agent = geocoder_user_agent
         self.geocoder_timeout = int(geocoder_timeout)
         self._geocoder = geocoder
-        self._location_cache: dict[tuple[str, int], tuple[LocationCandidate, ...]] = {}
+        self._location_cache: dict[tuple[str, int, str], tuple[LocationCandidate, ...]] = {}
         self._timezone_cache: dict[tuple[float, float], str | None] = {}
 
     def clear_caches(self) -> None:
-        """Clear session geocoder/timezone results without touching disk data."""
+        """Clear session location data and shared sky projections without touching disk data."""
 
         self._location_cache.clear()
         self._timezone_cache.clear()
+        from .artwork import clear_texture_cache, projected_sky
+
+        with self._global_render_lock:
+            projected_sky.cache_clear()
+            clear_texture_cache()
 
     @staticmethod
     def repeated_time_offsets(date: str, time: str, timezone: str) -> dict[int, str]:
@@ -105,15 +112,18 @@ class StarMapEngine:
         return name
 
     def search_locations(
-        self, query: str, *, limit: int = 5
+        self, query: str, *, limit: int = 5, mode: str = "offline"
     ) -> list[LocationCandidate]:
-        """Search Nominatim once and return multiple candidates.
+        """Search offline common cities first; only contact Nominatim when allowed.
 
-        The method intentionally does no work on every keystroke; callers
-        should invoke it from an explicit Search/Resolve action.  Results are
-        cached for the lifetime of this engine instance.
+        Modes:
+        - ``offline``: local built-in city gazetteer only (never contacts network).
+        - ``online``: Nominatim only (explicit user-initiated online lookup).
+        - ``auto``: legacy alias for offline. A miss never authorizes a network request.
         """
 
+        if mode not in ("auto", "offline", "online"):
+            raise ValidationError("Location search mode must be auto, offline, or online.")
         clean_query = " ".join(str(query or "").strip().split())
         if not clean_query:
             return []
@@ -124,10 +134,15 @@ class StarMapEngine:
         if requested_limit < 1:
             raise ValidationError("Location result limit must be at least 1.")
         requested_limit = min(requested_limit, 20)
-        cache_key = (_normalise_query(clean_query), requested_limit)
+        cache_key = (_normalise_query(clean_query), requested_limit, mode)
         cached = self._location_cache.get(cache_key)
         if cached is not None:
             return list(cached)
+
+        if mode in ("auto", "offline"):
+            offline_hits = search_offline_cities(clean_query, limit=requested_limit)
+            self._location_cache[cache_key] = tuple(offline_hits)
+            return list(offline_hits)
 
         try:
             if self._geocoder is None:
@@ -193,6 +208,7 @@ class StarMapEngine:
         timezone: str | None = None,
         display_name: str | None = None,
         candidate_index: int | None = None,
+        mode: str = "offline",
         limit: int = 5,
     ) -> ResolvedLocation:
         """Resolve a place without silently selecting an ambiguous result.
@@ -279,7 +295,7 @@ class StarMapEngine:
         clean_query = " ".join(str(query or "").strip().split())
         if not clean_query:
             raise ValidationError("Enter a place name or manual coordinates.")
-        candidates = self.search_locations(clean_query, limit=limit)
+        candidates = self.search_locations(clean_query, limit=limit, mode=mode)
         if not candidates:
             raise LocationNotFoundError(clean_query)
         if candidate_index is None and len(candidates) > 1:

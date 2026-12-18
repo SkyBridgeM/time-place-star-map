@@ -12,8 +12,14 @@ let id = 0,
   serial = 0,
   selected = [0, 0, 0, 0],
   art = null,
+  minScale = {},
   job = false;
 $("size").value = "A2";
+
+// At most one prepared scene per edition, all for the current observation/options.
+const scenes = new Map();
+let wordTimer, updating = false, comparison = 0;
+let fontsBusy = false, fontRevision = null, statusRequest = 0;
 
 function getPalette(n) {
   return editionPalette(id, n);
@@ -118,7 +124,7 @@ function contrast(a, b) {
     y = L(b) + 0.05;
   return Math.max(x / y, y / x);
 }
-function check() {
+function check(allowDraft = false) {
   let { w, h, b } = geometry(),
     ok =
       w >= 180 &&
@@ -130,7 +136,15 @@ function check() {
       $("h").validity.valid;
   if (sizes[$("size").value]) ok = true;
   $("custom").hidden = !!sizes[$("size").value];
-  $("save").disabled = !ok || !art || job;
+  const small = art && ok && Object.keys(minScale).find(
+    (field) => geometry().s < minScale[field],
+  );
+  if (art && !updating)
+    $("notice").textContent = small
+      ? small + "在此尺寸下小于 8 pt，请缩短文字或选择更大尺寸。"
+      : "";
+  $("compare").disabled = !ok || !art || updating || job || fontsBusy;
+  $("save").disabled = $("compare").disabled || !!small;
   $("physical").textContent = ok
     ? "PDF " +
       [w + b * 2, h + b * 2].map((x) => +x.toFixed(1)).join(" × ") +
@@ -158,7 +172,7 @@ function check() {
     if (id === 0 && w >= 500) warnings.push("大幅版画适合远观，建议局部打样。");
   }
   $("warnings").textContent = warnings.join(" ");
-  return ok;
+  return ok && (allowDraft || !small);
 }
 editions.forEach((name, n) => {
   let b = document.createElement("button");
@@ -174,33 +188,79 @@ editions.forEach((name, n) => {
 });
 let pending = 0;
 function render() {
-  if (!check() || !art) {
-    cv.style.visibility = "hidden";
+  if (!check(true) || !art) {
+    $("frameInfo").hidden = true;
+    $("mount").style.visibility = "hidden";
     return;
   }
-  cv.style.visibility = "visible";
+  $("mount").style.visibility = "visible";
   cancelAnimationFrame(pending);
   pending = requestAnimationFrame(draw);
 }
-function draw() {
-  if (!art || !check()) return;
+function frameSettings() {
+  return {
+    enabled: $("wallMode").checked, finish: $("frame").value,
+    wall: $("wall").value, mat_mm: +$("mat").value,
+  };
+}
+function updateFrame() {
+  const {enabled, mat_mm} = frameSettings();
+  $("framing").hidden = !enabled;
+  $("framed").setAttribute("aria-pressed", enabled);
+  $("framed").textContent = enabled ? "印刷稿" : "装框";
+  $("matValue").textContent = mat_mm + " mm";
+  $("stage").classList.toggle("mounted", enabled);
+  $("stage").dataset.wall = $("wall").value;
+  $("mount").dataset.finish = $("frame").value;
+}
+for (const key of ["frame", "wall", "mat", "wallMode"]) {
+  $(key).oninput = () => {
+    dirty = true;
+    if ($("stage").classList.contains("zoom")) zoom();
+    updateFrame();
+    layoutPreview();
+  };
+}
+$("framed").onclick = () => {
+  $("wallMode").click();
+  if ($("wallMode").checked) {
+    tab("design");
+    $("framing").scrollIntoView({block: "nearest"});
+  }
+};
+function layoutPreview() {
+  if (!art || !check(true)) return;
   let { w, h } = geometry(),
     box = $("stage"),
-    scale = Math.min((box.clientWidth - 32) / w, (box.clientHeight - 36) / h);
+    {enabled, mat_mm} = frameSettings(),
+    margin = 2 * (18 + mat_mm),
+    outer = [w + margin, h + margin],
+    scale = enabled
+      ? Math.min((box.clientWidth - 40) / Math.max(740, outer[0]),
+                 (box.clientHeight - 76) / Math.max(1040, outer[1]))
+      : Math.min((box.clientWidth - 32) / w, (box.clientHeight - 36) / h);
+  box.style.setProperty("--rail", 18 * scale + "px");
+  box.style.setProperty("--mat", mat_mm * scale + "px");
+  $("frameInfo").textContent = "仅预览　外框 " + outer.map(x => +x.toFixed(1)).join(" × ") + " mm";
+  $("frameInfo").hidden = !enabled;
   cv.style.width = w * scale + "px";
   cv.style.height = h * scale + "px";
+}
+function draw() {
+  if (!art || !check(true)) return;
+  layoutPreview();
   renderer().paint(cv, 2400);
 }
 function zoom() {
   let on = $("stage").classList.toggle("zoom");
   $("zoom").textContent = on ? "还原" : "放大";
-  cv.style.transformOrigin = "50% 50%";
+  $("mount").style.transformOrigin = "50% 50%";
 }
 cv.onclick = $("zoom").onclick = zoom;
 $("stage").onpointermove = (e) => {
   if (!$("stage").classList.contains("zoom")) return;
   let r = $("stage").getBoundingClientRect();
-  cv.style.transformOrigin = [
+  $("mount").style.transformOrigin = [
     (e.clientX - r.x - r.width / 2) / cv.clientWidth,
     (e.clientY - r.y - r.height / 2) / cv.clientHeight,
   ]
@@ -213,7 +273,7 @@ let dirty = false,
   timer,
   isDemo = false,
   offset = null;
-const options = ["lines", "labels", "engravings", "moon", "sun"];
+const options = ["lines", "labels", "engravings", "expanded", "moon", "sun"];
 const fields = {
   date: "date",
   time: "clock",
@@ -268,12 +328,19 @@ function updateMeta() {
     .filter(Boolean)
     .join("　");
 }
-function clearArtwork(msg) {
+function clearArtwork(msg, retainScenes = false) {
+  clearTimeout(wordTimer);
+  if (!retainScenes) scenes.clear();
+  updating = false;
   serial++;
   art = null;
-  cv.style.visibility = "hidden";
+  $("mount").style.visibility = "hidden";
+  $("frameInfo").hidden = true;
   $("notice").textContent = msg;
   $("facts").textContent = "";
+  $("notesTitle").textContent = "那一天的天空";
+  $("skyNotes").textContent = "生成星图后查看解读。";
+  $("daylight").hidden = true;
   $("generate").hidden = false;
   $("generate").disabled = false;
   $("exports").hidden = true;
@@ -291,6 +358,9 @@ function edited(e) {
       $(k).dataset.example = "";
     }
   }
+  if (key === "engravings") syncLabels();
+  if (["lat", "lon", "zone"].includes(key) && !$("label").dataset.manual)
+    $("label").value = "";
   if (key === "fold") offset = null;
   isDemo = false;
   if (["date", "clock", "place", "lat", "lon", "zone"].includes(key)) {
@@ -301,15 +371,22 @@ function edited(e) {
   if (["lat", "lon", "zone"].includes(key)) {
     searchSeq++;
     $("results").replaceChildren();
+    $("placeHint").hidden = false;
   }
   if (key === "place") {
     searchSeq++;
     $("results").replaceChildren();
+    $("placeHint").hidden = false;
     for (let k of ["lat", "lon", "zone"]) $(k).value = "";
     if (!$("label").dataset.manual) $("label").value = "";
   }
   if (key === "label") $("label").dataset.manual = $("label").value ? "1" : "";
   if (["lat", "lon"].includes(key)) $("zone").value = "";
+  if (["label", "heading", "message"].includes(key)) {
+    updateMeta();
+    if (art) queueWords();
+    return;
+  }
   clearArtwork("设置已更改，点击「生成星图」更新预览。");
 }
 for (let el of document.querySelectorAll(
@@ -321,7 +398,7 @@ for (let key of ["w", "h", "size", "bleed"])
     dirty = true;
     render();
   };
-function payload() {
+function payload(n = id) {
   let event = {};
   for (let [key, field] of Object.entries(fields))
     event[key] = $(field).value.trim();
@@ -332,9 +409,11 @@ function payload() {
   return {
     event,
     heading:
-      id === 2 && $("heading").dataset.example ? "" : $("heading").value.trim(),
+      $("heading").dataset.example ? (n === 2 ? "" : sample.display_metadata.title) : $("heading").value.trim(),
     message: $("message").value,
-    edition: editions[id].toLowerCase(),
+    language: $("language").value,
+    font_style: $("fontStyle").value,
+    edition: editions[n].toLowerCase(),
     options: Object.fromEntries(options.map((k) => [k, $(k).checked])),
   };
 }
@@ -351,28 +430,52 @@ async function api(operation, payload) {
   if (!res.ok) throw new Error(obj.error || "请检查输入。");
   return obj;
 }
-$("search").onclick = async () => {
+async function runSearch(mode) {
   let query = $("place").value.trim(),
     seq = ++searchSeq;
   if (!query) {
     toast("请先输入地名");
     return;
   }
-  $("results").textContent = "正在查询…";
+  $("results").textContent =
+    mode === "online" ? "正在联网查询 OpenStreetMap…" : "正在检索内置离线城市…";
+  $("placeHint").hidden = true;
   try {
-    const list = await api("search", { query });
+    const list = await api("search", { query, mode });
     if (seq !== searchSeq) return;
-    $("results").textContent = list.length
-      ? "选择一个结果确认地点"
-      : "没有匹配项，可以直接输入经纬度。";
+    $("results").replaceChildren();
+    const hint = document.createElement("div");
+    hint.className = "results-hint";
+    if (list.length) {
+      hint.textContent =
+        mode === "online"
+          ? "在线结果（OpenStreetMap），选择一个确认地点："
+          : "离线城市匹配（未联网），选择一个确认地点：";
+    } else if (mode === "offline") {
+      hint.textContent =
+        "内置城市未匹配。为保护隐私，不会自动发送地址；可手动输入经纬度，或点下方联网查询。";
+    } else {
+      hint.textContent = "没有匹配项，可以直接手动输入经纬度和时区。";
+    }
+    $("results").append(hint);
     for (const v of list) {
       const b = document.createElement("button");
-      b.textContent =
-        v.display_name +
-        " · " +
+      b.type = "button";
+      const title = document.createElement("span");
+      title.className = "place-title";
+      title.textContent = v.display_name;
+      const meta = document.createElement("span");
+      meta.className = "place-meta";
+      meta.textContent =
         v.latitude.toFixed(3) +
         ", " +
-        v.longitude.toFixed(3);
+        v.longitude.toFixed(3) +
+        (v.timezone ? " · " + v.timezone : "");
+      const badge = document.createElement("i");
+      badge.className = "badge";
+      badge.textContent = v.source === "OfflineCities" ? "离线" : "在线";
+      meta.append(badge);
+      b.append(title, meta);
       b.onclick = () => {
         edited({ target: $("place") });
         $("place").value = query;
@@ -383,11 +486,20 @@ $("search").onclick = async () => {
       };
       $("results").append(b);
     }
+    if (mode === "offline") {
+      const online = document.createElement("button");
+      online.type = "button";
+      online.id = "onlineSearch";
+      online.textContent = "联网查询 OpenStreetMap（将发送当前输入的地名）";
+      online.onclick = () => runSearch("online");
+      $("results").append(online);
+    }
   } catch (e) {
     if (seq === searchSeq)
       $("results").textContent = "地名查询失败。可手动输入经纬度和时区。";
   }
-};
+}
+$("search").onclick = () => runSearch("offline");
 $("place").onkeydown = (e) => {
   if (e.key === "Enter" && !e.isComposing) $("search").click();
 };
@@ -398,19 +510,138 @@ function foldOptions(map, value) {
     $("fold").add(new Option((+k ? "第二次" : "第一次") + " · UTC" + v, k));
   $("fold").value = value ?? "";
 }
+$("language").onchange = () => {
+  dirty = true;
+  scenes.clear();
+  load(id);
+};
+$("fontStyle").onchange = () => {
+  dirty = true;
+  if (art) queueWords();
+};
+function syncLabels() {
+  $("expanded").parentElement.hidden = id !== 0 || !$("engravings").checked;
+  $("labelKind").textContent = id === 3 ? "亮星与星体名称" : "版画名称";
+  $("labels").parentElement.hidden =
+    id !== 3 && (id !== 0 || !$("engravings").checked);
+}
+function signature(req) {
+  return JSON.stringify([req.event.display_place, req.heading, req.message, req.font_style]);
+}
+
+async function sceneFor(n, seq, quality = "preview") {
+  const req = payload(n);
+  let scene = scenes.get(n);
+  if (scene) {
+    try {
+      await prepare(scene.items, quality);
+    } catch (error) {
+      if (seq !== serial) return;
+      // A different tab can evict any of the three texture URLs.
+      if (!scene.items.some(t => t[0] === "img" && t[7])) throw error;
+      scenes.delete(n);
+      scene = null;
+    }
+    if (seq !== serial) return;
+  }
+  if (!scene) {
+    const result = await api("render", {
+      ...req,
+      quality,
+      external_textures: true,
+    });
+    if (seq !== serial || !result.items) return result;
+    await prepare(result.items, quality);
+    if (seq !== serial) return;
+    scene = { ...result, signature: signature(req) };
+    scenes.set(n, scene);
+  }
+  // Words may have changed during the initial render or image decode.
+  while (seq === serial && scene.signature !== signature(payload(n))) {
+    const latest = payload(n);
+    const words = await api("words", latest);
+    if (seq !== serial) return;
+    if (!words.items) throw Error("请先确认观测时间。");
+    await prepare(words.items, quality);
+    if (seq !== serial) return;
+    scene = {
+      ...scene,
+      items: scene.items.slice(0, scene.items.length - scene.word_count).concat(words.items),
+      word_count: words.items.length,
+      min_scale: words.min_scale,
+      signature: signature(latest),
+    };
+    scenes.set(n, scene);
+  }
+  return scene;
+}
+
+function queueWords() {
+  clearTimeout(wordTimer);
+  const seq = ++serial;
+  updating = true;
+  $("notice").textContent = "";
+  check();
+  wordTimer = setTimeout(async () => {
+    try {
+      const scene = await sceneFor(id, seq);
+      if (seq !== serial) return;
+      art = scene.items;
+      minScale = scene.min_scale;
+      updating = false;
+      render();
+    } catch (error) {
+      if (seq === serial) $("notice").textContent = error.message;
+    }
+  }, 120);
+}
+
+$("compare").onclick = async () => {
+  const dialog = $("comparison"), seq = serial, token = ++comparison;
+  const cards = editions.map((name, n) => {
+    const card = document.createElement("button");
+    card.disabled = true;
+    card.innerHTML = "<span>正在排版…</span><b>" + name + "</b>";
+    card.setAttribute("aria-pressed", n === id);
+    card.onclick = () => {
+      dialog.close();
+      if (id !== n) {
+        dirty = true;
+        load(n);
+      }
+    };
+    return card;
+  });
+  $("gallery").replaceChildren(...cards);
+  $("compareMeta").textContent = $("caption").textContent + " · " + $("meta").textContent;
+  dialog.showModal();
+  for (const n of [id, ...[0, 1, 3, 2].filter(i => i !== id)]) {
+    try {
+      const scene = await sceneFor(n, seq, "thumb");
+      if (!dialog.open || token !== comparison || seq !== serial) return;
+      const thumbnail = document.createElement("canvas");
+      artworkRenderer(n, inks, scene.items, geometry()).paint(thumbnail, 840);
+      cards[n].firstChild.replaceWith(thumbnail);
+      cards[n].disabled = false;
+    } catch (error) {
+      cards[n].firstChild.textContent = error.message;
+    }
+  }
+};
+$("closeCompare").onclick = () => $("comparison").close();
+
 async function load(n) {
-  if (job) return;
   if ($("stage").classList.contains("zoom")) zoom();
   id = n;
   if ($("heading").dataset.example)
     $("heading").value = id === 2 ? "" : sample.display_metadata.title;
   controls();
-  clearArtwork("正在计算星位和排版…");
+  clearArtwork("正在计算星位和排版…", true);
   for (let k of options)
     $(k).parentElement.hidden =
       (k === "lines" && id === 2) ||
-      (k === "labels" && ![0, 3].includes(id)) ||
       (k === "engravings" && id !== 0);
+  syncLabels();
   if (!picker.validate()) {
     tab("moment");
     $("notice").textContent = $("momentError").textContent;
@@ -431,8 +662,9 @@ async function load(n) {
     return;
   }
   $("generate").disabled = true;
+  const loadPoll = setInterval(refreshDataStatus, 500);
   try {
-    const answer = await api("render", req);
+    const answer = await sceneFor(n, seq);
     if (seq !== serial) return;
     foldOptions(answer.offsets, answer.fold);
     if (!answer.items) {
@@ -440,8 +672,8 @@ async function load(n) {
       $("notice").textContent = "这个时间出现两次，请选择对应的 UTC 偏移。";
       return;
     }
-    await prepare(answer.items);
-    if (seq !== serial) return;
+
+    minScale = answer.min_scale;
     art = answer.items;
     offset = answer.offset;
     $("zone").value = answer.timezone;
@@ -450,6 +682,7 @@ async function load(n) {
       answer.stars.toLocaleString() +
       " 颗恒星 · 星等 ≤ 6.5 · 北上东左 · " +
       answer.utc;
+    showReading(answer);
     $("hint").textContent =
       answer.stars.toLocaleString() +
       " 颗恒星 · " +
@@ -463,7 +696,9 @@ async function load(n) {
   } catch (e) {
     if (seq === serial) $("notice").textContent = e.message;
   } finally {
+    clearInterval(loadPoll);
     if (seq === serial) $("generate").disabled = false;
+    refreshDataStatus();
   }
 }
 $("generate").onclick = () => load(id);
@@ -490,8 +725,25 @@ function restore(c, demo = false) {
   if (st.edition && index === -1) throw Error("此版式需要更新的应用版本。");
   searchSeq++;
   $("results").replaceChildren();
+  $("placeHint").hidden = false;
   $("toast").hidden = true;
-  isDemo = demo;
+  // Older files have no per-field provenance. Only infer defaults at the sample event.
+  const legacy =
+    ev.place === sample.event.place &&
+    +ev.latitude === sample.event.latitude &&
+    +ev.longitude === sample.event.longitude &&
+    ev.timezone === sample.event.timezone &&
+    ev.date === sample.event.date &&
+    ["20:00", "20:00:00"].includes(ev.time);
+  const defaults = {
+    heading: sample.display_metadata.title,
+    message: sample.display_metadata.custom_message,
+    label: sample.event.display_place,
+  };
+  const example = (key) => demo || (
+    ($(key).value === defaults[key] || (key === "heading" && index === 2 && !$(key).value)) &&
+    (Array.isArray(st.example_fields) ? st.example_fields.includes(key) : legacy)
+  );
   dirty = false;
   for (const [k, f] of Object.entries(fields)) $(f).value = ev[k] ?? "";
   picker.restore();
@@ -499,11 +751,13 @@ function restore(c, demo = false) {
   $("heading").value = dm.title || "";
   $("message").value = dm.custom_message || "";
   for (const k of ["heading", "message"])
-    $(k).dataset.example = demo ? "1" : "";
+    $(k).dataset.example = example(k) ? "1" : "";
+  isDemo = example("heading") && example("message") && example("label");
   $("format").value = "PDF";
-  $("save").textContent = buttonText();
   $("label").dataset.manual =
-    !demo && ev.display_place && ev.display_place !== ev.place ? "1" : "";
+    !example("label") && ev.display_place &&
+    (Array.isArray(st.example_fields) || ev.display_place !== ev.place)
+      ? "1" : "";
   offset = ev.utc_offset || null;
   foldOptions({}, null);
   if (ev.fold === 0 || ev.fold === 1) {
@@ -511,6 +765,17 @@ function restore(c, demo = false) {
     $("fold").value = ev.fold;
   }
   for (let k of options) $(k).checked = st.options?.[k] ?? k !== "sun";
+  $("expanded").checked = st.options?.expanded ?? (!st.edition || (st.language ?? "classic") !== "classic");
+  $("language").value = st.language ?? "classic";
+  $("fontStyle").value = ["default", "classic_serif", "calligraphy", "modern_sans"].includes(st.font_style)
+    ? st.font_style
+    : "default";
+  const frame = st.frame || {};
+  $("wallMode").checked = frame.enabled === true;
+  $("frame").value = ["oak","black","white"].includes(frame.finish) ? frame.finish : "walnut";
+  $("wall").value = frame.wall === "dark" ? "dark" : "light";
+  $("mat").value = Number.isFinite(frame.mat_mm) ? frame.mat_mm : 40;
+  updateFrame();
   $("w").value = pr.width_mm || 420;
   $("h").value = pr.height_mm || 594;
   $("size").value =
@@ -519,6 +784,8 @@ function restore(c, demo = false) {
         k.toLowerCase() === pr.paper_size?.toLowerCase() ||
         sizes[k]?.join(",") === [pr.width_mm, pr.height_mm].join(","),
     ) || (pr.width_mm ? "自定义尺寸" : "A2");
+  $("readingPage").checked = pr.reading_page === true;
+  $("save").textContent = buttonText();
   $("bleed").checked = +pr.bleed_mm === 3;
   inks = colors.map((c) => c.slice());
   selected = inks.map((v, i) =>
@@ -527,6 +794,7 @@ function restore(c, demo = false) {
     ),
   );
   tab("design");
+  scenes.clear();
   load(Math.max(index, 0));
 }
 function confirmReset() {
@@ -572,7 +840,7 @@ function projectDocument() {
     { w, h, b } = geometry();
   return {
     format: "time-place-star-map",
-    version: "1.4.2",
+    version: "1.8.1",
     schema_version: "1.4",
     config: {
       event,
@@ -584,8 +852,23 @@ function projectDocument() {
         width_mm: w,
         height_mm: h,
         bleed_mm: b,
+        reading_page: $("readingPage").checked,
       },
-      studio: { edition, inks, options },
+      studio: {
+        edition,
+        language: $("language").value,
+        font_style: $("fontStyle").value,
+        frame: frameSettings(),
+        inks,
+        options,
+        example_fields: [
+          ...["heading", "message"].filter((k) => $(k).dataset.example),
+          ...(!$("label").dataset.manual &&
+          event.display_place === sample.event.display_place
+            ? ["label"]
+            : []),
+        ],
+      },
     },
   };
 }
@@ -595,7 +878,7 @@ $("project").onclick = () => {
     toast($("momentError").textContent);
     return;
   }
-  if (!check()) {
+  if (!check(true)) {
     toast("请先修正尺寸。");
     return;
   }
@@ -615,8 +898,54 @@ window.onbeforeunload = (e) => {
     e.returnValue = "";
   }
 };
+$("readingPage").onchange = () => {
+  dirty = true;
+  $("save").textContent = buttonText();
+};
+function showReading({reading, sky, daylight}) {
+  const panel = $("skyNotes");
+  panel.replaceChildren();
+  const add = (tag, label, parent = panel) => {
+    const el = document.createElement(tag);
+    el.textContent = label;
+    parent.append(el);
+    return el;
+  };
+  $("notesTitle").textContent = reading.title;
+  add("p", reading.stamp);
+  add("small", reading.axes);
+  for (const [title, rows] of reading.groups) {
+    add("h3", title);
+    for (const [name, value] of rows) {
+      const row = add("div", name);
+      if (value) add("span", value, row);
+    }
+  }
+  add("h3", reading.key + " · " + editions[id]);
+  for (const {label, stroke, fill} of reading.legend) {
+    const row = add("p", label);
+    const icon = document.createElement("canvas");
+    icon.width = icon.height = 44;
+    icon.setAttribute("aria-hidden", "true");
+    const ctx = icon.getContext("2d");
+    ctx.scale(4, 4);
+    ctx.translate(0.5, 0.5);
+    ctx.fillStyle = ctx.strokeStyle = "#fff5d9";
+    ctx.lineWidth = 0.55;
+    if (fill) ctx.fill(new Path2D(fill));
+    if (stroke) ctx.stroke(new Path2D(stroke));
+    row.prepend(icon);
+  }
+  add("h3", reading.method);
+  add("p", reading.guidance.join(" "));
+  $("daylight").hidden = sky.light === "夜间" && !sky.polar;
+  $("daylight").textContent = reading.state + (daylight
+    ? " · 日光下通常看不见图中的恒星。"
+    : " · 星位表示几何位置，不保证肉眼可见。");
+}
 function buttonText() {
-  return "导出 " + $("format").value + "　↓";
+  const fmt = $("format").value;
+  return "导出 " + fmt + (fmt === "PDF" && $("readingPage").checked ? " · 2 页" : "") + "　↓";
 }
 $("format").onchange = () => {
   $("save").textContent = buttonText();
@@ -626,11 +955,15 @@ $("format").onchange = () => {
       : "RGB · 预览为裁切后的画面";
 };
 $("save").onclick = async () => {
-  if (!check() || job || !art) return;
+  if (!check() || job || !art || updating || fontsBusy) return;
   job = true;
-  $("save").disabled = true;
+  check();
   $("save").textContent = "正在生成…";
   try {
+    const revision = serial;
+    // Another Studio tab may have installed or repaired fonts since preview.
+    await refreshDataStatus(true);
+    if (revision !== serial || fontsBusy || !art) return;
     const fmt = $("format").value,
       suffix =
         "-" +
@@ -639,8 +972,25 @@ $("save").onclick = async () => {
         ($("bleed").checked && fmt !== "PNG" ? "-bleed3" : "") +
         "." +
         fmt.toLowerCase();
-    if (fmt === "SVG") download(renderer().svg(), suffix);
-    else {
+    if (fmt === "SVG") {
+      const exportSeq = serial;
+      try {
+        await prepare(art, "print");
+      } catch {
+        const refreshed = await api("render", {
+          ...payload(id),
+          quality: "print",
+          external_textures: true,
+        });
+        if (exportSeq !== serial || !refreshed.items) return;
+        await prepare(refreshed.items, "print");
+        if (exportSeq !== serial) return;
+        art = refreshed.items;
+        scenes.set(id, { ...refreshed, signature: signature(payload(id)) });
+      }
+      if (exportSeq !== serial) return;
+      download(renderer().svg(), suffix);
+    } else {
       const name = fileName();
       const file = await api("export", {
         format: fmt.toLowerCase(),
@@ -732,7 +1082,7 @@ function createMomentPicker() {
     fields.forEach((el) => el.classList.remove("current"));
     active = -1;
   }
-  function draw() {
+  function drawChoices() {
     const i = active;
     if (i < 0) return;
     grid.replaceChildren();
@@ -785,7 +1135,7 @@ function createMomentPicker() {
     );
     fields.forEach((el, k) => el.classList.toggle("current", i === k));
     panel.hidden = false;
-    draw();
+    drawChoices();
     if (matchMedia("(max-width: 760px)").matches) {
       requestAnimationFrame(() => {
         if (panel.hidden) return;
@@ -799,7 +1149,7 @@ function createMomentPicker() {
   }
   function page(count) {
     startYear = clamp(startYear + 20 * count, 1, 9980);
-    draw();
+    drawChoices();
   }
   $("prevYears").onclick = () => page(-1);
   $("nextYears").onclick = () => page(1);
@@ -924,5 +1274,106 @@ function createMomentPicker() {
   };
 }
 const picker = createMomentPicker();
+
+let dataPollTimer = null;
+function renderDataStatus(info) {
+  const box = $("dataStatus");
+  if (!box || !info) return;
+  const stageLabels = {
+    checking: "正在检查本地天文数据…",
+    probing: "正在测速选源…",
+    downloading: "正在下载天文数据…",
+    verifying: "正在校验数据 (SHA-256)…",
+    ready: "离线就绪 · 3/3 天文数据已校验",
+  };
+  let text = info.message || stageLabels[info.stage] || "";
+  if (info.stage === "downloading" && info.downloaded != null) {
+    if (info.total) {
+      const pct = Math.min(100, Math.round((info.downloaded * 100) / info.total));
+      text = `${info.message} (${pct}%)`;
+    } else {
+      text = `${info.message}（阶段进行中）`;
+    }
+  } else if (info.offline_ready && !info.busy) {
+    text = `离线就绪 · ${info.ready_count}/${info.total_count} 天文数据已校验`;
+  }
+  box.dataset.state = info.busy ? "busy" : info.offline_ready ? "ready" : info.stage || "needs_data";
+  $("dataText").textContent = text;
+  if (!art && info.busy && text) $("notice").textContent = text;
+  $("retryData").hidden = info.busy || info.offline_ready;
+  if (info.fonts && $("fontPackStatus")) {
+    const f = info.fonts;
+    const revision = f.fonts.filter(x => x.state === "ready").map(x => x.id).join(",");
+    const changed = fontRevision !== null && fontRevision !== revision;
+    const finished = fontsBusy && !f.busy;
+    fontsBusy = !!f.busy;
+    $("fontPackStatus").textContent = f.busy
+      ? f.message || "正在准备开源中文字体包…"
+      : f.error ? "字体包下载失败：" + f.error
+      : f.corrupted.length ? "字体校验失败：" + f.corrupted.join("、")
+      : f.ready ? `开源中文字体包已就绪（${f.ready_count}/${f.total_count}）`
+      : `已内置开源西文字体 · 可选开源中文包（${f.ready_count}/${f.total_count}）`;
+    $("prepareFonts").hidden = f.busy || (f.ready && !f.error);
+    $("prepareFonts").textContent = f.error || f.corrupted.length ? "重试中文字体包" : "下载开源中文字体包";
+    if (!fontsBusy) {
+      fontRevision = revision;
+      if (changed || finished) {
+        scenes.clear();
+        if ($("comparison").open) $("comparison").close();
+        if (art || $("generate").disabled) load(id);
+      }
+    }
+    if (finished || fontsBusy) check();
+  }
+  clearTimeout(dataPollTimer);
+  if (info.busy || fontsBusy) {
+    dataPollTimer = setTimeout(refreshDataStatus, 500);
+  }
+}
+$("prepareFonts").onclick = async () => {
+  if (fontsBusy || job) return;
+  ++statusRequest;
+  fontsBusy = true;
+  check();
+  $("prepareFonts").hidden = true;
+  $("fontPackStatus").textContent = "正在准备开源中文字体包…";
+  try {
+    const info = await api("prepare-fonts", {});
+    ++statusRequest;
+    renderDataStatus(info);
+  } catch (e) {
+    fontsBusy = false;
+    $("prepareFonts").hidden = false;
+    check();
+    toast("字体包下载失败：" + e.message);
+    refreshDataStatus();
+  }
+};
+async function refreshDataStatus(required = false) {
+  const request = ++statusRequest;
+  try {
+    const res = await fetch("/studio/api/data-status", { cache: "no-store" });
+    if (!res.ok) throw Error("无法查询资源状态，请重试。");
+    const info = await res.json();
+    if (request === statusRequest || required) renderDataStatus(info);
+  } catch (error) {
+    if (fontsBusy && request === statusRequest) {
+      dataPollTimer = setTimeout(refreshDataStatus, 1000);
+    }
+    if (required) throw error;
+  }
+}
+$("retryData").onclick = async () => {
+  $("retryData").hidden = true;
+  $("dataText").textContent = "正在重试获取天文数据…";
+  try {
+    const info = await api("prepare-data", {});
+    renderDataStatus(info);
+  } catch (e) {
+    $("dataText").textContent = e.message;
+    $("retryData").hidden = false;
+  }
+};
+refreshDataStatus();
 
 restore(sample, true);
