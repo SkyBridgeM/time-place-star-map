@@ -63,6 +63,6 @@ class AmbiguousLocationError(LocationError):
 
 
 class GUIUnavailableError(StarMapError):
-    """NiceGUI is not installed in the selected environment."""
+    """The browser server is not installed in the selected environment."""
 
     default_message = "The local GUI dependency is not installed. Install requirements-gui.txt and try again."

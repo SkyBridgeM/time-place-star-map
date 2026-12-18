@@ -18,7 +18,7 @@ def main():
     parser.add_argument(
         "--config", type=Path, required=True, help="Studio YAML, JSON or .starmap file"
     )
-    parser.add_argument("--format", choices=("png", "pdf", "both"), default="png")
+    parser.add_argument("--format", choices=("png", "pdf", "svg", "both"), default="png")
     parser.add_argument(
         "--output", type=Path, default=Path("output/star-map"), help="Output path stem"
     )
@@ -29,7 +29,7 @@ def main():
     args = parser.parse_args()
     formats = ("png", "pdf") if args.format == "both" else (args.format,)
     stem = args.output
-    if stem.suffix.lower() in (".png", ".pdf"):
+    if stem.suffix.lower() in (".png", ".pdf", ".svg"):
         if stem.suffix[1:].lower() not in formats:
             parser.error("Output extension conflicts with format.")
         stem = stem.with_suffix("")

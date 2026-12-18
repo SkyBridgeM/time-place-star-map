@@ -8,19 +8,19 @@ import pytest
 def test_gui_module_imports_without_starting_server() -> None:
     gui = importlib.import_module("time_place_star_map.gui")
     assert hasattr(gui, "create_app")
-    assert hasattr(gui, "NICEGUI_AVAILABLE")
+    assert hasattr(gui, "GUI_AVAILABLE")
 
 
 @pytest.mark.skipif(
-    not importlib.util.find_spec("nicegui"),
-    reason="NiceGUI is an optional dependency for the core test environment",
+    not importlib.util.find_spec("fastapi"),
+    reason="FastAPI is an optional dependency for the core test environment",
 )
-def test_nicegui_application_construction() -> None:
+def test_fastapi_application_construction() -> None:
     from time_place_star_map.engine import StarMapEngine
     from time_place_star_map.gui import create_app
 
     application = create_app(StarMapEngine())
-    assert create_app() is application
+    assert create_app() is not application
     paths = {route.path for route in application.routes}
     assert {"/", "/studio/api/{operation}"} <= paths
     assert "/classic" not in paths

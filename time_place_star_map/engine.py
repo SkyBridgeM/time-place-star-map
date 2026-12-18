@@ -105,7 +105,7 @@ class StarMapEngine:
         if key in self._timezone_cache:
             return self._timezone_cache[key]
         try:
-            name = renderer.TimezoneFinder().timezone_at(lat=latitude, lng=longitude)
+            name = renderer.timezone_at(latitude, longitude)
         except Exception:
             name = None
         self._timezone_cache[key] = name

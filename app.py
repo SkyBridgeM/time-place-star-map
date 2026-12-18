@@ -28,8 +28,10 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Launch the local star-map GUI in a browser.")
     parser.add_argument("--host", default=os.environ.get("TPSM_HOST", "127.0.0.1"))
     parser.add_argument("--port", type=int, default=int(os.environ.get("TPSM_PORT", "8080")))
-    parser.add_argument("--reload", action="store_true", help="Enable NiceGUI development reload.")
-    parser.add_argument("--native", action="store_true", help="Opt in to NiceGUI's native window when supported.")
+    parser.add_argument("--token", default=os.environ.get("TPSM_TOKEN"))
+    parser.add_argument("--watch-stdin", action="store_true",
+                        help="Exit immediately when the desktop parent's pipe closes.")
+    parser.add_argument("--no-browser", action="store_true")
     parser.add_argument(
         "--allow-remote",
         action="store_true",
@@ -44,30 +46,65 @@ def main(argv: list[str] | None = None) -> int:
         )
         return 2
 
-    # Import the optional GUI only after argument and host validation. This
-    # keeps a refused remote bind fast and leaves ``app.py`` importable in a
-    # core-only environment.
-    from time_place_star_map.gui import APP_TITLE, NICEGUI_AVAILABLE, create_app, ui
+    if args.token and not is_loopback_host(args.host):
+        parser.error("Token sessions require a loopback host.")
+    if args.token is not None and (not args.token or not args.token.isascii()
+                                   or not args.token.isprintable() or args.token.strip() != args.token):
+        parser.error("Use a non-empty printable ASCII token without surrounding whitespace.")
+    if not 0 <= args.port <= 65535:
+        parser.error("Invalid port.")
 
-    if not NICEGUI_AVAILABLE:
-        print(
-            "NiceGUI is not installed. Install the optional GUI dependencies with:\n"
-            "  python -m pip install -r requirements-gui.txt"
-        )
-        return 1
+    if args.watch_stdin:
+        import threading
 
-    create_app()
-    run_options = {
-        "title": APP_TITLE,
-        "host": args.host,
-        "port": args.port,
-        "reload": args.reload,
-    }
-    if args.native:
-        run_options["native"] = True
-    ui.run(**run_options)
+        def watch_parent():
+            try:
+                while os.read(0, 4096):
+                    pass
+            finally:
+                # The parent may have died in the middle of a long render.
+                os._exit(0)
+
+        threading.Thread(target=watch_parent, daemon=True).start()
+
+    import json
+    import sys
+    import webbrowser
+    from pathlib import Path
+    from urllib.parse import quote
+
+    if getattr(sys, "frozen", False):
+        # PyInstaller normally creates a new Matplotlib cache at every launch.
+        os.environ["MPLCONFIGDIR"] = str(Path.home() / ("Library/Caches" if sys.platform == "darwin" else ".cache")
+                                          / "time-place-star-map" / "mpl")
+
+    import uvicorn
+    from time_place_star_map.gui import create_app
+
+    local = is_loopback_host(args.host)
+    service = create_app(token=args.token, allow_remote=not local)
+    config = uvicorn.Config(service, host=args.host, port=args.port, proxy_headers=False,
+                            ws="none", access_log=False)
+    # Keep the selected port reserved until Uvicorn takes over the socket.
+    with config.bind_socket() as sock:
+        host, port = sock.getsockname()[:2]
+        url = f"http://{f'[{host}]' if ':' in host else host}:{port}/"
+        if args.no_browser and args.port == 0:
+            print("READY " + json.dumps(dict(host=host, port=port)), flush=True)
+        print(f"Studio {url}", flush=True)
+        if not args.no_browser:
+            target = url + ("#token=" + quote(args.token, safe="") if args.token else "")
+            sock.listen(config.backlog)
+            webbrowser.open(target)
+        try:
+            uvicorn.Server(config).run(sockets=[sock])
+        except KeyboardInterrupt:
+            pass
     return 0
 
 
 if __name__ == "__main__":
+    import multiprocessing
+
+    multiprocessing.freeze_support()
     raise SystemExit(main())

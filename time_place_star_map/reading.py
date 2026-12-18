@@ -123,6 +123,11 @@ def location(pair, lang="zh"):
     return f"{direction(lang, key)} {round(az, 1) % 360:.1f}°   /   {alt:+.1f}°"
 
 
+def bright_stars(stars):
+    named = stars[np.isin(stars.hip, list(BRIGHT_STAR_NAMES))]
+    return named[np.argsort(named.magnitude)]
+
+
 def notes(ev, sky, stars, planets, edition, options, engraved):
     lang = options.get("language", "classic")
 
@@ -154,11 +159,8 @@ def notes(ev, sky, stars, planets, edition, options, engraved):
     ]
     bright = [
         (name if lang == "classic" else tr(OBJECTS[name], name), loc((row.alt, row.az)))
-        for i, row in stars.loc[stars.index.isin(BRIGHT_STAR_NAMES)]
-        .sort_values("magnitude")
-        .head(3)
-        .iterrows()
-        for name in (BRIGHT_STAR_NAMES[i],)
+        for row in bright_stars(stars)[:3]
+        for name in (BRIGHT_STAR_NAMES[row.hip],)
     ]
     worlds = [
         (tr(name, key), loc(pos[key])) for key, name in NAMES.items() if key in planets

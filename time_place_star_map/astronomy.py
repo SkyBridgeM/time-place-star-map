@@ -23,12 +23,11 @@ import matplotlib
 
 matplotlib.use("Agg")
 import numpy as np
-import pandas as pd
-from fontTools.ttLib import TTCollection, TTFont
+from matplotlib.ft2font import FT2Font
 from matplotlib import font_manager
 from skyfield.api import Loader, load_file
 from skyfield.data import hipparcos
-from timezonefinder import TimezoneFinder
+import tzfpy
 
 from . import __version__, mirrors
 
@@ -222,6 +221,12 @@ def offline_dataset_specs(cache_dir: Path | None = None) -> tuple[dict[str, Any]
     )
 
 
+@lru_cache(maxsize=64)
+def _digest(path: Path, revision: tuple[int, ...]) -> str:
+    with path.open("rb") as stream:
+        return hashlib.file_digest(stream, "sha256").hexdigest()
+
+
 def cache_status(
     cache_dir: Path | None = None, *, verify_hash: bool = True
 ) -> dict[str, Any]:
@@ -238,10 +243,12 @@ def cache_status(
             missing.append(spec["filename"])
         else:
             try:
-                actual_bytes = path.stat().st_size
+                stat = path.stat()
+                actual_bytes = stat.st_size
                 if verify_hash:
-                    with path.open("rb") as stream:
-                        ok = hashlib.file_digest(stream, "sha256").hexdigest() == spec["sha256"]
+                    revision = (stat.st_dev, stat.st_ino, stat.st_size,
+                                stat.st_mtime_ns, stat.st_ctime_ns)
+                    ok = _digest(path, revision) == spec["sha256"]
                 else:
                     ok = actual_bytes == spec["expected_bytes"]
                 state = "ready" if ok else "corrupted"
@@ -453,6 +460,23 @@ def prepare_data(
     return cache_status(cache, verify_hash=True)
 
 
+def timezone_at(lat: float, lon: float) -> str | None:
+    """Resolve an IANA timezone name from (latitude, longitude) offline via tzfpy."""
+    lat_f = float(lat)
+    lon_f = float(lon)
+    if not (-90.0 <= lat_f <= 90.0 and -180.0 <= lon_f <= 180.0):
+        return None
+    # tzfpy.get_tz takes (longitude, latitude).
+    name = tzfpy.get_tz(lon_f, lat_f)
+    if not name:
+        return None
+    try:
+        ZoneInfo(name)
+    except Exception:
+        return None
+    return name
+
+
 def resolve_timezone(event_cfg: dict[str, Any], lat: float, lon: float) -> str:
     explicit = event_cfg.get("timezone")
     if explicit:
@@ -462,8 +486,7 @@ def resolve_timezone(event_cfg: dict[str, Any], lat: float, lon: float) -> str:
             raise ValueError(f"Invalid IANA timezone {explicit!r}: {exc}") from exc
         return str(explicit)
 
-    tf = TimezoneFinder()
-    name = tf.timezone_at(lat=lat, lng=lon)
+    name = timezone_at(lat, lon)
     if not name:
         raise RuntimeError(
             "Could not resolve an IANA timezone from coordinates. "
@@ -724,24 +747,11 @@ class FontCoverageError(ValueError):
 @lru_cache(maxsize=256)
 def _font_cmap(path: str) -> frozenset[int]:
     """Read all Unicode cmap tables, including every face in a TTC."""
-    suffix = Path(path).suffix.lower()
-    fonts = []
-    if suffix in {".ttc", ".otc"}:
-        fonts = list(TTCollection(path, lazy=True).fonts)
-    else:
-        fonts = [TTFont(path, lazy=True)]
-    codepoints: set[int] = set()
-    try:
-        for font in fonts:
-            for table in font["cmap"].tables:
-                codepoints.update(int(cp) for cp in table.cmap)
-    finally:
-        for font in fonts:
-            try:
-                font.close()
-            except Exception:
-                pass
-    return frozenset(codepoints)
+    font = FT2Font(path)
+    points = set(font.get_charmap())
+    for index in range(1, font.num_faces):
+        points.update(FT2Font(path, face_index=index).get_charmap())
+    return frozenset(points)
 
 
 def font_missing_codepoints(font_path: str | Path, text: str) -> list[int]:
@@ -788,12 +798,22 @@ def choose_font(text: str) -> str:
     )
 
 
-def safe_star_dataframe(loader: Loader) -> tuple[pd.DataFrame, Path]:
-    path = ensure_hipparcos(loader)
-    with path.open("rb") as f:
-        df = hipparcos.load_dataframe(f)
-    df = df.dropna(subset=["ra_degrees", "dec_degrees", "magnitude"])
-    return df, path
+def _parse_stars(stream):
+    # Hipparcos I/239 H1, H5, H8–9, H11–13. Preserve missing astrometry as NaN.
+    for line in stream:
+        fields = line.split(b"|", 14)
+        if all(fields[i].strip() for i in (5, 8, 9)):
+            yield (int(fields[1]), *(float(fields[i].strip() or b"nan")
+                                    for i in (5, 8, 9, 11, 12, 13)))
+
+
+def load_stars(loader: Loader) -> np.recarray:
+    dtype = [("hip", "i4")] + [(name, "f8") for name in (
+        "magnitude", "ra_degrees", "dec_degrees", "parallax_mas",
+        "ra_mas_per_year", "dec_mas_per_year",
+    )]
+    with ensure_hipparcos(loader).open("rb") as stream:
+        return np.fromiter(_parse_stars(stream), dtype=dtype).view(np.recarray)
 
 
 def hip_ids_from_poly(poly: list[Any]) -> list[int]:

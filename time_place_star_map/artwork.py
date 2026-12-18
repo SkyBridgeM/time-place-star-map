@@ -10,7 +10,22 @@ from math import cos, pi, sin
 from pathlib import Path
 from typing import NamedTuple
 
-import matplotlib.pyplot as plt
+# Matplotlib 3.11 eagerly imports its TeX reader even for Agg. Defer the
+# reader in minimal installations: all our lettering uses FreeType paths.
+import importlib.util
+import sys
+
+import matplotlib
+
+if "matplotlib.dviread" not in sys.modules and importlib.util.find_spec("fontTools") is None:
+    spec = importlib.util.find_spec("matplotlib.dviread")
+    spec.loader = importlib.util.LazyLoader(spec.loader)
+    reader = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = reader
+    matplotlib.dviread = reader
+    spec.loader.exec_module(reader)
+
+from matplotlib.figure import Figure
 import numpy as np
 from matplotlib import font_manager
 from matplotlib.collections import LineCollection, PathCollection
@@ -430,7 +445,7 @@ def projected_sky(ev):
     lat, lon, cache = ev.latitude, ev.longitude, ev.cache
     loader = r.Loader(str(cache / "skyfield"))
     eph, _, eph_name = r.choose_ephemeris({}, ev, loader)
-    stars, _ = r.safe_star_dataframe(loader)
+    stars = r.load_stars(loader)
     observer = eph["earth"] + wgs84.latlon(lat, lon)
     obs = observer.at(loader.timescale().from_datetime(ev.utc_dt))
     sky = reading.observe(ev, eph, observer, obs)
@@ -440,22 +455,31 @@ def projected_sky(ev):
         x, y, _ = r.sky_project(alt.degrees, az.degrees)
         return x, -y, alt.degrees, az.degrees
 
-    stars["x"], stars["y"], stars["alt"], stars["az"] = project(
-        Star.from_dataframe(stars)
+    # Match Skyfield Star.from_dataframe at the Hipparcos J1991.25 epoch.
+    x, y, alt, az = project(Star(
+        ra_hours=stars.ra_degrees / 15.0, dec_degrees=stars.dec_degrees,
+        ra_mas_per_year=stars.ra_mas_per_year, dec_mas_per_year=stars.dec_mas_per_year,
+        parallax_mas=stars.parallax_mas, epoch=1721045.0 + 1991.25 * 365.25,
+    ))
+    # Reverse both input and output to preserve the previous quicksort tie order.
+    visible = np.flatnonzero((alt >= 0) & (stars.magnitude <= 6.5))[::-1]
+    visible = visible[np.argsort(stars.magnitude[visible])][::-1]
+    sel = np.rec.fromarrays(
+        [v[visible] for v in (stars.hip, x, y, stars.magnitude, alt, az)],
+        names="hip,x,y,magnitude,alt,az",
     )
-    sel = stars[(stars.alt >= 0) & (stars.magnitude <= 6.5)].sort_values(
-        "magnitude", ascending=False
-    )
+    index = {int(hip): i for i, hip in enumerate(stars.hip)}
+    selected = set(sel.hip)
     planets = {}
     for name, keys in r.PLANET_SPECS.items():
         obj = r.body_from_candidates(eph, keys)
         if obj is not None:
-            _, _, alt, az = project(obj)
-            sky["positions"][name] = (float(alt), float(az))
-    for name, (alt, az) in sky["positions"].items():
-        if alt >= 0:
-            x, y, _ = r.sky_project(alt, az)
-            planets[name] = np.array([x, -y])
+            _, _, body_alt, body_az = project(obj)
+            sky["positions"][name] = (float(body_alt), float(body_az))
+    for name, (body_alt, body_az) in sky["positions"].items():
+        if body_alt >= 0:
+            px, py, _ = r.sky_project(body_alt, body_az)
+            planets[name] = np.array([px, -py])
     centres = {}
 
     segments = []
@@ -463,28 +487,24 @@ def projected_sky(ev):
         points = []
         for line in const.get("lines", []):
             ids = r.hip_ids_from_poly(line)
-            points.extend([k for k in ids if k in sel.index])
+            points.extend(index[k] for k in ids if k in selected)
             for i, j in pairwise(ids):
-                if (
-                    i in stars.index
-                    and j in stars.index
-                    and min(stars.at[i, "alt"], stars.at[j, "alt"]) >= 0
-                ):
-                    segments.append(
-                        [(stars.at[k, "x"], stars.at[k, "y"]) for k in (i, j)]
-                    )
+                if i in index and j in index:
+                    pair = index[i], index[j]
+                    if min(alt[pair[0]], alt[pair[1]]) >= 0:
+                        segments.append([(x[k], y[k]) for k in pair])
         if len(set(points)) >= 3:
-            centres[const["id"][-3:]] = sel.loc[points, ["x", "y"]].values.mean(axis=0)
+            centres[const["id"][-3:]] = np.array([x[points], y[points]]).mean(axis=1)
 
     def coordgrid():
         # Fit the equatorial-to-observer rotation to the actual apparent positions.
-        a = np.radians(stars.ra_degrees.values)
-        d = np.radians(stars.dec_degrees.values)
+        a = np.radians(stars.ra_degrees)
+        d = np.radians(stars.dec_degrees)
         eq = np.stack((np.cos(a) * np.cos(d), np.sin(a) * np.cos(d), np.sin(d)), 1)
-        alt = np.radians(stars.alt.values)
-        az = np.arctan2(stars.y.values, stars.x.values)
+        altitude = np.radians(alt)
+        angle = np.arctan2(y, x)
         local = np.stack(
-            (np.cos(alt) * np.cos(az), np.cos(alt) * np.sin(az), np.sin(alt)), 1
+            (np.cos(altitude) * np.cos(angle), np.cos(altitude) * np.sin(angle), np.sin(altitude)), 1
         )
         return np.linalg.lstsq(eq, local, rcond=None)[0]
 
@@ -496,14 +516,15 @@ def projected_sky(ev):
     )
     ra = np.arctan2(xyz[1], xyz[0]) * 12 / pi
     dec = np.arcsin(xyz[2]) * 180 / pi
+    rotation = coordgrid()
     x, h, alt, _ = project(Star(ra_hours=ra, dec_degrees=dec))
     return (
-        sel[["x", "y", "magnitude", "alt", "az"]].copy(),
+        sel,
         planets,
         sky,
         segments,
         centres,
-        coordgrid(),
+        rotation,
         (x, h, alt),
         eph_name,
     )
@@ -709,7 +730,6 @@ def _celestial_pole(rotation) -> tuple[float, float, float]:
 def _celestial_tile(pole_key: tuple[float, float, float], N: int) -> np.ndarray:
     R = np.float32(187.0)
     pole = np.array(pole_key, dtype=np.float32)
-    tile = np.empty((N, N, 3), np.uint8)
     rng = np.random.default_rng(42)
     noise = np.zeros((N, N), np.float32)
     for size, amp in [
@@ -725,13 +745,32 @@ def _celestial_tile(pole_key: tuple[float, float, float], N: int) -> np.ndarray:
     ]:
         # Scale noise octaves cleanly without upsampling octaves finer than N.
         octave = min(size, N)
-        sample = rng.normal(size=(octave, octave)).astype(np.float32)
+        sample = np.empty((octave, octave), dtype=np.float32)
+        for y0 in range(0, octave, 256):
+            y1 = min(y0 + 256, octave)
+            sample[y0:y1] = rng.normal(size=(y1 - y0, octave))
+        amp32 = np.float32(amp)
         if octave != N:
-            sample = np.asarray(
-                Image.fromarray(sample).resize((N, N), Image.Resampling.BICUBIC),
-                dtype=np.float32,
-            )
-        noise += sample * np.float32(amp)
+            src = Image.frombuffer("F", (octave, octave), sample, "raw", "F", 0, 1)
+            scale = octave / N
+            for y0 in range(0, N, 256):
+                y1 = min(y0 + 256, N)
+                strip = src.resize(
+                    (N, y1 - y0),
+                    Image.Resampling.BICUBIC,
+                    box=(0.0, y0 * scale, float(octave), y1 * scale),
+                )
+                buf = np.frombuffer(strip.tobytes(), dtype=np.float32).reshape(
+                    y1 - y0, N
+                )
+                strip.close()
+                noise[y0:y1] += buf * amp32
+            src.close()
+            del src, sample
+        else:
+            noise += sample * amp32
+            del sample
+    tile = np.empty((N, N, 3), np.uint8)
     X = np.linspace(np.float32(-213.0) / R, np.float32(213.0) / R, N, dtype=np.float32)[
         None, :
     ]
@@ -779,6 +818,7 @@ def _celestial_tile(pole_key: tuple[float, float, float], N: int) -> np.ndarray:
             )
             grain = rng.normal(0.0, 0.87, size=val.shape).astype(np.float32)
             tile[j : j + 144, :, i] = np.clip(val + grain, 0, 255)
+    del noise
     return tile
 
 
@@ -786,9 +826,12 @@ def _encode_celestial_jpeg(pole_key: tuple[float, float, float], quality: str) -
     size, jpeg_quality, subsampling = CELESTIAL_QUALITY[quality]
     tile = _celestial_tile(pole_key, size)
     out = io.BytesIO()
-    Image.fromarray(tile).save(
-        out, format="JPEG", quality=jpeg_quality, subsampling=subsampling
-    )
+    im = Image.frombuffer("RGB", (size, size), tile, "raw", "RGB", 0, 1)
+    try:
+        im.save(out, format="JPEG", quality=jpeg_quality, subsampling=subsampling)
+    finally:
+        im.close()
+        del tile
     return out.getvalue()
 
 
@@ -837,8 +880,8 @@ def build(event, edition, heading, message, options, *, quality="print", inline_
     coords = f"{abs(lat):.3f}° {compass('N' if lat >= 0 else 'S')}    {abs(lon):.3f}° {compass('E' if lon >= 0 else 'W')}"
     stamp = date_label(dt, lang, dt.strftime("%d %b %Y").upper())
     sel, bodies, sky, segments, centres, rotation, ecliptic, eph_name = sky_for(ev)
-    xy = sel[["x", "y"]].values
-    m = sel.magnitude.values
+    xy = np.column_stack((sel.x, sel.y))
+    m = sel.magnitude
     daylight = sky["light"] == "白昼"
     used = []
     plates = []
@@ -848,7 +891,7 @@ def build(event, edition, heading, message, options, *, quality="print", inline_
     if not options.get("sun", False):
         planets.pop("Sun", None)
     words = lettering_layers(ev, edition, heading, message, lang, font_style)
-    f = plt.figure(figsize=(426 / 25.4, 600 / 25.4))
+    f = Figure(figsize=(426 / 25.4, 600 / 25.4))
     ax = f.add_axes([0, 0, 1, 1], xlim=(-3, 423), ylim=(597, -3))
     ax.axis("off")
 
@@ -1013,9 +1056,10 @@ def build(event, edition, heading, message, options, *, quality="print", inline_
                 identify(x, h, label(NAMES[n], n.upper()), co, "m", 3.7)
         if k == 3 and options.get("labels", True):
             for idx, n in r.BRIGHT_STAR_NAMES.items():
-                if idx not in sel.index or sel.at[idx, "magnitude"] > 1.28:
+                match = np.flatnonzero(sel.hip == idx)
+                if not match.size or m[match[0]] > 1.28:
                     continue
-                x, h = P + R * sel.loc[idx, ["x", "y"]].values
+                x, h = P + R * xy[match[0]]
                 identify(x, h, label(NAMES[n], n), fg, "h", 4.25)
 
     def museum():
@@ -1282,4 +1326,4 @@ def build(event, edition, heading, message, options, *, quality="print", inline_
             result["celestial_pole"] = celestial_pole
         return result
     finally:
-        plt.close(f)
+        f.clear()

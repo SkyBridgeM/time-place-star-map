@@ -55,7 +55,7 @@ def test_preview_cache_does_not_evict_print_cache(monkeypatch):
 
 
 def test_studio_api_external_textures_expose_print_tier_without_polluting():
-    pytest.importorskip("nicegui")
+    pytest.importorskip("fastapi")
     from fastapi import FastAPI
     from fastapi.testclient import TestClient
 
@@ -217,7 +217,7 @@ def test_isolated_cache_status_stages_corruption_and_retry(monkeypatch, tmp_path
 
 
 def test_studio_data_status_endpoint(tmp_path, monkeypatch):
-    pytest.importorskip("nicegui")
+    pytest.importorskip("fastapi")
     from fastapi import FastAPI
     from fastapi.testclient import TestClient
 

@@ -1,0 +1,4 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+<rect x="64" y="64" width="896" height="896" rx="210" fill="#101b2c"/>
+<g fill="none" stroke="#cfbd99" stroke-width="13"><circle cx="512" cy="512" r="338"/><ellipse cx="512" cy="512" rx="410" ry="154" transform="rotate(-34 512 512)"/></g>
+<g fill="#ffe7b9"><path d="M512 220 Q530 492 760 512 Q530 530 512 804 Q494 530 264 512 Q494 492 512 220"/><circle cx="340" cy="333" r="29"/><circle cx="710" cy="660" r="19"/><circle cx="771" cy="300" r="38"/></g></svg>

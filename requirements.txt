@@ -1,12 +1,10 @@
 skyfield==1.55
 numpy==2.5.2
-pandas==3.0.5
 matplotlib==3.11.1
 geopy==2.5.0
-timezonefinder==8.3.0
+tzfpy==2.2.0
 tzdata==2026.3
 PyYAML==6.0.3
-fonttools==4.63.0
 pypdf==6.16.2
 pillow==12.3.0
 skia-python==144.1

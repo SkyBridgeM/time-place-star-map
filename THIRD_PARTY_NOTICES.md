@@ -16,7 +16,7 @@ DE440s is available from [NASA/JPL SSD](https://ssd.jpl.nasa.gov/ftp/eph/planets
 
 ## Hipparcos catalog
 
-Used for stellar astrometry and visual magnitudes through Skyfield's Hipparcos loader.
+Used for stellar astrometry and visual magnitudes from the verified Hipparcos catalog.
 
 Upstream mission/data: ESA Hipparcos.
 The application reads ESA I/239 via [CDS](https://cdsarc.cds.unistra.fr/ftp/cats/I/239/hip_main.dat) and [Harvard VizieR](https://vizier.cfa.harvard.edu/ftp/cats/I/239/hip_main.dat). Automatic and mainland modes also use [China-VO](http://vizier.china-vo.org/ftp/cats/I/239/hip_main.dat) over HTTP. All copies must match the same SHA-256 for the uncompressed `hip_main.dat` file.
@@ -58,6 +58,16 @@ third-party illustration or font files were added.
 
 The original upstream snapshot dates and row-level transformations were not recorded for gazetteer 1.0.0. The version refers to the bundled selection, not an upstream release.
 
+## Offline time zones
+
+[tzfpy 2.2.0](https://github.com/ringsaturn/tzfpy) uses tzf-rs for offline lookup.
+The code is MIT licensed, copyright (c) 2022 ringsaturn. Its simplified
+[time zone boundary data](https://github.com/ringsaturn/tzf-dist/blob/main/LICENSE_DATA)
+is distributed under the [Open Database License 1.0](https://opendatacommons.org/licenses/odbl/1-0/)
+and derives from [Timezone Boundary Builder](https://github.com/evansiroky/timezone-boundary-builder)
+and © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright).
+The desktop bundle includes the wheel's LICENSE and NOTICE in licenses/tzfpy.
+
 ## OpenStreetMap Nominatim
 
 Optional one-shot geocoding only on explicit online lookup. Offline misses do not trigger a request.
@@ -97,4 +107,4 @@ When the optional Chinese font pack is not downloaded, Studio falls back to loca
 
 Skia (through skia-python) draws the PNG and vector PDF. Pillow decodes texture layers. pypdf writes physical page and trim boxes and checks the resulting dimensions. These dependencies are installed from [requirements.txt](requirements.txt). See the [Skia license](https://skia.googlesource.com/skia/+/main/LICENSE) and the [skia-python project](https://github.com/kyamagu/skia-python).
 
-The optional browser studio adds NiceGUI through `requirements-gui.txt` in the full repository. Each third-party package retains its own license.
+The optional browser studio adds FastAPI and Uvicorn through `requirements-gui.txt` in the full repository. Each third-party package retains its own license.

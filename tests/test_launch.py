@@ -16,10 +16,10 @@ def test_launch_dependency_check_is_display_oriented(monkeypatch) -> None:
     import launch
 
     def fake_find_spec(name: str):
-        return None if name == "nicegui" else object()
+        return None if name == "fastapi" else object()
 
     monkeypatch.setattr(launch.importlib.util, "find_spec", fake_find_spec)
-    assert launch.missing_dependencies() == ["NiceGUI"]
+    assert launch.missing_dependencies() == ["FastAPI"]
 
 
 def test_platform_launchers_are_relative_and_present() -> None:

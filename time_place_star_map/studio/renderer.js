@@ -1,4 +1,16 @@
-// Live preview and editable SVG. The file renderer uses the same design table.
+// Keep credentials out of HTTP URLs, logs and referrers.
+const sessionToken = new URLSearchParams(location.hash.slice(1)).get("token");
+if (sessionToken) {
+  sessionStorage.setItem("studioToken", sessionToken);
+  history.replaceState(null, "", location.pathname + location.search);
+}
+const desktopToken = window.__TAURI_INTERNALS__?.invoke("session_token");
+async function studioFetch(path, options = {}) {
+  const token = desktopToken ? await desktopToken : sessionStorage.getItem("studioToken");
+  const headers = new Headers(options.headers);
+  if (token) headers.set("Authorization", "Bearer " + token);
+  return fetch(path, { ...options, headers, redirect: "error" });
+}
 const rgb = (h) => [0, 2, 4].map((i) => parseInt(h.slice(i, i + 2), 16));
 function editionPalette(id, n) {
   return n ? (id >= 2 ? dark : palettes)[n - 1] : originals[id];
@@ -10,8 +22,18 @@ function printGeometry(w, h, b) {
 }
 async function decodeImage(src) {
   let im = new Image();
-  im.src = src;
-  await im.decode();
+  let url;
+  if (src.startsWith("/studio/texture/")) {
+    const response = await studioFetch(src);
+    if (!response.ok) throw Error("纹理加载失败。");
+    url = URL.createObjectURL(await response.blob());
+  }
+  im.src = url || src;
+  try {
+    await im.decode();
+  } finally {
+    if (url) URL.revokeObjectURL(url);
+  }
   return im;
 }
 async function prepare(items, tier = "preview") {
@@ -22,29 +44,21 @@ async function prepare(items, tier = "preview") {
     }
     if (t[0] === "img") {
       if (t[7]) {
-        if (tier === "print") {
-          if (!t.fullIm) {
-            t.fullIm = await decodeImage(t[7]);
-            t.key = null;
-          }
-          if (!t.previewIm) t.previewIm = t.fullIm;
-          t.im = t.fullIm;
-        } else if (tier === "preview") {
+        if (tier === "preview") {
           if (!t.previewIm) {
             t.previewIm = await decodeImage(t[6] || t[5]);
             t.key = null;
           }
           t.im = t.previewIm;
         } else {
-          if (!t.thumbIm && !t.previewIm && !t.fullIm) {
+          if (!t.thumbIm && !t.previewIm) {
             t.thumbIm = await decodeImage(t[5]);
             t.key = null;
           }
-          t.im = t.previewIm || t.fullIm || t.thumbIm;
+          t.im = t.previewIm || t.thumbIm;
         }
       } else if (!t.im) {
         t.im = await decodeImage(t[5]);
-        t.fullIm = t.im;
       }
     }
   }
@@ -62,15 +76,13 @@ function artworkRenderer(id, inks, art, layout) {
     if (inks[id][r] === originals[id][r]) return c[0];
     return ink(r);
   }
-  function bitmap(t, full) {
-    let src = full
-      ? t.fullIm || (!t[7] ? t.im : null)
-      : t.previewIm || t.fullIm || t.thumbIm || t.im;
-    if (!src) throw Error("高清银河纹理尚未就绪，请重试导出。");
-    let key = src.width + "x" + src.height + ":" + inks[id].join() + ":" + full;
+  function bitmap(t) {
+    let src = t.previewIm || t.thumbIm || t.im;
+    if (!src) throw Error("预览纹理尚未就绪。");
+    let key = src.width + "x" + src.height + ":" + inks[id].join();
     if (key === t.key) return t.bitmap;
     let el = document.createElement("canvas"),
-      w = (el.width = full ? src.width : Math.min(src.width, 1200)),
+      w = (el.width = Math.min(src.width, 1200)),
       h = (el.height = Math.round((w * src.height) / src.width));
     let c = el.getContext("2d");
     c.drawImage(src, 0, 0, w, h);
@@ -114,7 +126,7 @@ function artworkRenderer(id, inks, art, layout) {
     t.bitmap = el;
     return el;
   }
-  function scene(out, full) {
+  function scene(out) {
     const { x, y, s } = geometry(),
       sx = 1 / s;
     if (id === 3) out.circle(210, 253, 172, ink(1), 1);
@@ -130,7 +142,7 @@ function artworkRenderer(id, inks, art, layout) {
         continue;
       }
       if (t[0] === "img") {
-        out.image(t, bitmap(t, full));
+        out.image(t, bitmap(t));
         continue;
       }
       let [_, d, fill, edge, lw] = t;
@@ -154,6 +166,7 @@ function artworkRenderer(id, inks, art, layout) {
   }
 
   function paint(cv, pixels) {
+    pixels = Math.min(2400, pixels);
     const ctx = cv.getContext("2d");
     const { w, h, x, y, s } = layout;
     cv.width = Math.round((pixels * w) / h);
@@ -191,87 +204,7 @@ function artworkRenderer(id, inks, art, layout) {
           if (dy) ctx.translate(0, -dy);
         },
       },
-      pixels > 2400,
     );
   }
-  function svg() {
-    const { w, h, b, s, x, y } = geometry();
-    const body = [
-      '<svg xmlns="http://www.w3.org/2000/svg" width="' +
-        (w + 2 * b) +
-        'mm" height="' +
-        (h + 2 * b) +
-        'mm" viewBox="0 0 ' +
-        (w + 2 * b) +
-        " " +
-        (h + 2 * b) +
-        '"><rect width="100%" height="100%" fill="' +
-        ink(0) +
-        '"/><g transform="translate(' +
-        (x + b) +
-        " " +
-        (y + b) +
-        ") scale(" +
-        s +
-        ')">',
-    ];
-    scene(
-      {
-        circle(x, y, r, c, a) {
-          body.push(
-            '<circle cx="' +
-              x +
-              '" cy="' +
-              y +
-              '" r="' +
-              r +
-              '" fill="' +
-              c +
-              '" opacity="' +
-              a +
-              '"/>',
-          );
-        },
-        path(t, f, e, l, dy) {
-          body.push(
-            '<path d="' +
-              t[1] +
-              '" transform="translate(0 ' +
-              dy +
-              ')" fill="' +
-              (f?.[0] || "none") +
-              '" fill-opacity="' +
-              (f?.[1] ?? 1) +
-              '" stroke="' +
-              (e?.[0] || "none") +
-              '" stroke-width="' +
-              l +
-              '" stroke-opacity="' +
-              (e?.[1] ?? 1) +
-              '"/>',
-          );
-        },
-        image(t, img) {
-          body.push(
-            '<image x="' +
-              t[1] +
-              '" y="' +
-              t[2] +
-              '" width="' +
-              t[3] +
-              '" height="' +
-              t[4] +
-              '" href="' +
-              img.toDataURL(id === 0 ? "image/png" : "image/jpeg", 0.98) +
-              '"/>',
-          );
-        },
-      },
-      true,
-    );
-    body.push("</g></svg>");
-    return new Blob(body, { type: "image/svg+xml" });
-  }
-
-  return { paint, svg };
+  return { paint };
 }

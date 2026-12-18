@@ -1,12 +1,12 @@
 ---
 name: time-place-star-map
-description: Create a printable star map or night-sky poster for a specific date, local time and place. Use for commemorative sky art, personal gifts, 星图, 星空纪念画, or exporting a Studio .starmap project as PNG or PDF.
+description: Create a printable star map or night-sky poster for a specific date, local time and place. Use for commemorative sky art, personal gifts, 星图, 星空纪念画, or exporting a Studio .starmap project as PNG, SVG or PDF.
 license: MIT
 ---
 
 # Time & Place Star Map
 
-Render the sky with the local Python generator. It shares the four Studio editions and the PNG/PDF exporter with the web app. Use paths relative to this directory and write deliverables to the user's workspace. No browser or web server is needed.
+Render the sky with the local Python generator. It shares the four Studio editions and the PNG/SVG/PDF exporter with the web app. Use paths relative to this directory and write deliverables to the user's workspace. No browser or web server is needed.
 
 ## Resolve the moment
 
@@ -26,8 +26,8 @@ Use an existing environment with the dependencies, or create a virtual environme
 python scripts/generate.py --config REQUEST.yaml --format png --output OUTPUT_STEM
 ```
 
-- Replace the paths with the actual request or Studio project and an unused output stem. Use `png` for viewing or sharing, `pdf` for printing, and `both` only when requested.
+- Replace the paths with the actual request or Studio project and an unused output stem. Use `png` for viewing or sharing, `pdf` for printing, `svg` for outlined vector artwork, and `both` for PNG plus PDF.
 - Set `studio.language` to `zh`, `en`, `both` or `classic` for generated wording. Preserve personal text verbatim. Use `studio.options.expanded: true` for the larger Museum collection. Frame settings are preview only.
-- For an optional sky reading and legend on PDF page two, use `print.reading_page: true`. Preserve saved project settings. New projects default to one page. PNG remains artwork only. Positions describe geometric altitude and azimuth without atmospheric refraction.
+- For an optional sky reading and legend on PDF page two, use `print.reading_page: true`. Preserve saved project settings. New projects default to one page. PNG and SVG remain artwork only. Positions describe geometric altitude and azimuth without atmospheric refraction.
 - Read the returned paths. Check the artwork for clipped or missing text, contrast and legibility. The generator checks file dimensions and PDF trim. If data or font loading fails, report the missing prerequisite instead of fabricating a sky.
-- Deliver only the requested PNG or PDF files, with an inline image when supported. Mention an approximate time if used. Keep configs, logs, and intermediate assets out of the delivery.
+- Deliver only the requested PNG, SVG or PDF files, with an inline image when supported. Mention an approximate time if used. Keep configs, logs, and intermediate assets out of the delivery.

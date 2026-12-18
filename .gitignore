@@ -57,3 +57,7 @@ Thumbs.db
 
 # Studio browser regression dependencies
 node_modules/
+
+# Tauri build outputs
+desktop/target/
+desktop/gen/

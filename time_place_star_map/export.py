@@ -64,7 +64,16 @@ def settings(cfg):
 
 
 def verify(data, fmt, w, h, bleed, pages=1):
-    if fmt == "png":
+    if fmt == "svg":
+        from xml.etree import ElementTree
+
+        root = ElementTree.fromstring(data)
+        width, height = w + 2 * bleed, h + 2 * bleed
+        if (root.get("width"), root.get("height"), root.get("viewBox")) != (
+            f"{width}mm", f"{height}mm", f"0 0 {width} {height}"
+        ):
+            raise ValueError("Invalid SVG dimensions.")
+    elif fmt == "png":
         with Image.open(BytesIO(data)) as im:
             if (
                 im.format != "PNG"
@@ -108,8 +117,8 @@ def encode(items, design, formats, notes=None):
 
 
 def generate(document, formats=("png",), *, engine=None, lookup=True, online=False):
-    if not formats or not set(formats) <= {"png", "pdf"}:
-        raise ValueError("Choose png, pdf or both.")
+    if not formats or not set(formats) <= {"png", "pdf", "svg"}:
+        raise ValueError("Choose png, svg, pdf or both.")
     cfg = project_config(document)
     design = settings(cfg)
     st = cfg["studio"]

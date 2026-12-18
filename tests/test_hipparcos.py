@@ -73,11 +73,11 @@ def test_failed_recovery_never_parses_or_installs_bad_data(
     if existing is not None:
         path.write_bytes(existing)
     monkeypatch.setattr(
-        astronomy.hipparcos, "load_dataframe", lambda f: pytest.fail("Unverified data")
+        astronomy, "_parse_stars", lambda f: pytest.fail("Unverified data")
     )
     responses.extend([OSError("offline"), b"wrong hash", b"bad third source"])
     with pytest.raises(RuntimeError, match="SHA-256 mismatch"):
-        astronomy.safe_star_dataframe(loader)
+        astronomy.load_stars(loader)
     assert calls == [*astronomy.HIPPARCOS_SOURCES, astronomy.HIPPARCOS_CN]
     assert list(tmp_path.iterdir()) == ([] if existing is None else [path])
     if existing is not None:

@@ -5,6 +5,7 @@ import hashlib
 import json
 import logging
 from collections import OrderedDict
+from contextlib import asynccontextmanager
 from pathlib import Path
 from threading import Lock, Thread
 
@@ -58,7 +59,15 @@ def register(app, engine, path):
                 error=event.get("message") if stage == "error" else None,
             )
 
-    astronomy.add_progress_listener(lambda ev: apply_progress(ev, from_prepare=False))
+    @asynccontextmanager
+    async def lifespan(app):
+        astronomy.add_progress_listener(apply_progress)
+        try:
+            yield
+        finally:
+            astronomy.remove_progress_listener(apply_progress)
+
+    app.router.lifespan_context = lifespan
 
     def snapshot_data_status() -> dict:
         status = astronomy.cache_status(verify_hash=True)
@@ -224,14 +233,14 @@ def register(app, engine, path):
                 ]
             if operation == "export":
                 fmt = payload.get("format")
-                if fmt not in ("png", "pdf"):
+                if fmt not in ("png", "pdf", "svg"):
                     raise ValueError("Unknown format.")
                 data = generate(
                     payload.get("project"), (fmt,), engine=engine, lookup=False
                 )[fmt]
                 return Response(
                     data,
-                    media_type="image/png" if fmt == "png" else "application/pdf",
+                    media_type={"png": "image/png", "pdf": "application/pdf", "svg": "image/svg+xml"}[fmt],
                     headers={"Cache-Control": "no-store"},
                 )
             if operation not in ("render", "words"):

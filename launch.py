@@ -1,4 +1,4 @@
-"""Friendly launcher for the optional local NiceGUI application.
+"""Friendly launcher for the optional local browser application.
 
 The launcher intentionally checks the environment without installing anything.
 Setup scripts perform the one-time install; every later start is just
@@ -18,15 +18,14 @@ MIN_PYTHON = (3, 12)
 # application is constructed. Keep this list small and report package names
 # rather than exposing an import traceback to a first-time user.
 GUI_DEPENDENCIES: tuple[tuple[str, str], ...] = (
-    ("nicegui", "NiceGUI"),
+    ("fastapi", "FastAPI"),
+    ("uvicorn", "Uvicorn"),
     ("yaml", "PyYAML"),
     ("skyfield", "Skyfield"),
     ("numpy", "NumPy"),
-    ("pandas", "pandas"),
     ("matplotlib", "Matplotlib"),
     ("geopy", "geopy"),
-    ("timezonefinder", "timezonefinder"),
-    ("fontTools", "fonttools"),
+    ("tzfpy", "tzfpy"),
     ("pypdf", "pypdf"),
     ("skia", "skia-python"),
     ("PIL", "Pillow"),

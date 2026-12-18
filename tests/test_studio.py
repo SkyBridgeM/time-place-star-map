@@ -8,7 +8,7 @@ import pytest
 
 from time_place_star_map.engine import StarMapEngine
 
-pytest.importorskip("nicegui")
+pytest.importorskip("fastapi")
 from time_place_star_map import render, studio_api
 
 

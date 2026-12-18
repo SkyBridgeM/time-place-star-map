@@ -418,7 +418,7 @@ function payload(n = id) {
   };
 }
 async function api(operation, payload) {
-  const res = await fetch("/studio/api/" + operation, {
+  const res = await studioFetch("/studio/api/" + operation, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(payload),
@@ -795,15 +795,59 @@ function restore(c, demo = false) {
   );
   tab("design");
   scenes.clear();
-  load(Math.max(index, 0));
+  return load(Math.max(index, 0));
 }
 function confirmReset() {
   return !dirty || confirm("有尚未下载保存的修改。要放弃这些修改吗？");
 }
+// The host owns paths. Only commit a selected file after validation and consent.
+const hostBridge = window.__TAURI_INTERNALS__ && {
+  async call(action, args = {}) {
+    try {
+      return await window.__TAURI_INTERNALS__.invoke("document_io", { action, args });
+    } catch (error) {
+      throw Error(String(error));
+    }
+  },
+  async open(action) {
+    const data = await this.call(action);
+    if (data == null) return;
+    const config = await api("open", { data });
+    if (!confirmReset()) return;
+    const loaded = restore(config);
+    await this.call("accept");
+    await loaded;
+  },
+  async dispatch(action) {
+    if (this.busy) return;
+    this.busy = true;
+    try {
+      if (action === "fresh") {
+        if (confirmReset()) {
+          await this.call("clear");
+          await restore({});
+        }
+      } else if (action === "save" || action === "saveAs") {
+        await saveProject(action);
+      } else {
+        await this.open(action);
+      }
+    } catch (error) {
+      toast(error.message);
+    } finally {
+      this.busy = false;
+      if (this.pending) {
+        this.pending = false;
+        this.dispatch("pending");
+      }
+    }
+  },
+};
 $("fresh").onclick = () => {
+  if (hostBridge) return hostBridge.dispatch("fresh");
   if (confirmReset()) restore({});
 };
-$("open").onclick = () => $("file").click();
+$("open").onclick = () => hostBridge ? hostBridge.dispatch("open") : $("file").click();
 $("file").onchange = async () => {
   const file = $("file").files[0];
   $("file").value = "";
@@ -840,7 +884,7 @@ function projectDocument() {
     { w, h, b } = geometry();
   return {
     format: "time-place-star-map",
-    version: "1.8.1",
+    version: "1.9.0",
     schema_version: "1.4",
     config: {
       event,
@@ -872,7 +916,8 @@ function projectDocument() {
     },
   };
 }
-$("project").onclick = () => {
+$("project").onclick = () => hostBridge ? hostBridge.dispatch("save") : saveProject();
+async function saveProject(action) {
   if (!picker.validate()) {
     tab("moment");
     toast($("momentError").textContent);
@@ -883,6 +928,14 @@ $("project").onclick = () => {
     return;
   }
   const doc = projectDocument();
+  if (hostBridge) {
+    const data = JSON.stringify(doc, null, 2);
+    if (await hostBridge.call(action, { data, name: fileName() + ".starmap" })) {
+      if (data === JSON.stringify(projectDocument(), null, 2)) dirty = false;
+      toast("项目已保存。");
+    }
+    return;
+  }
   download(
     new Blob([JSON.stringify(doc, null, 2)], {
       type: "application/octet-stream",
@@ -972,32 +1025,18 @@ $("save").onclick = async () => {
         ($("bleed").checked && fmt !== "PNG" ? "-bleed3" : "") +
         "." +
         fmt.toLowerCase();
-    if (fmt === "SVG") {
-      const exportSeq = serial;
-      try {
-        await prepare(art, "print");
-      } catch {
-        const refreshed = await api("render", {
-          ...payload(id),
-          quality: "print",
-          external_textures: true,
-        });
-        if (exportSeq !== serial || !refreshed.items) return;
-        await prepare(refreshed.items, "print");
-        if (exportSeq !== serial) return;
-        art = refreshed.items;
-        scenes.set(id, { ...refreshed, signature: signature(payload(id)) });
-      }
-      if (exportSeq !== serial) return;
-      download(renderer().svg(), suffix);
-    } else {
-      const name = fileName();
-      const file = await api("export", {
-        format: fmt.toLowerCase(),
-        project: projectDocument(),
-      });
-      download(file, suffix, name);
+    const name = fileName();
+    if (hostBridge) {
+      if (await hostBridge.call("export", {
+        format: fmt.toLowerCase(), project: projectDocument(), name: name + suffix,
+      })) toast("已导出文件。");
+      return;
     }
+    const file = await api("export", {
+      format: fmt.toLowerCase(),
+      project: projectDocument(),
+    });
+    download(file, suffix, name);
   } catch (e) {
     toast("导出失败：" + e.message);
   } finally {
@@ -1352,7 +1391,7 @@ $("prepareFonts").onclick = async () => {
 async function refreshDataStatus(required = false) {
   const request = ++statusRequest;
   try {
-    const res = await fetch("/studio/api/data-status", { cache: "no-store" });
+    const res = await studioFetch("/studio/api/data-status", { cache: "no-store" });
     if (!res.ok) throw Error("无法查询资源状态，请重试。");
     const info = await res.json();
     if (request === statusRequest || required) renderDataStatus(info);
@@ -1377,3 +1416,10 @@ $("retryData").onclick = async () => {
 refreshDataStatus();
 
 restore(sample, true);
+if (hostBridge) {
+  window.studioAction = (action) => {
+    if (action === "pending" && hostBridge.busy) hostBridge.pending = true;
+    else return hostBridge.dispatch(action);
+  };
+  window.studioAction("pending");
+}

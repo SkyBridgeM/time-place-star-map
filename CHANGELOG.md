@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.9.0
+
+- Add a macOS Tauri desktop app with native project dialogs and a supervised, authenticated loopback engine. Keep project schema 1.4.
+- Use FastAPI, NumPy Hipparcos parsing, offline tzfpy lookup and file-revision caching for astronomy data checks.
+- Share server-side SVG, PNG and PDF export. Process textures in strips and embed high-quality JPEGs in Celestial PDFs.
+
 ## 1.8.1
 
 - Require explicit online geocoding. Offline misses stay local in Studio, CLI and Python, including legacy auto mode. Use --online for plain configurations or mode="online" for SDK searches.
