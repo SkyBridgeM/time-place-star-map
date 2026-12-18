@@ -103,8 +103,16 @@ Studio can optionally download and SHA-256-verify seven static Chinese fonts int
 
 When the optional Chinese font pack is not downloaded, Studio falls back to local system fonts. Users relying on local system fonts should check each installed font's license for commercial use.
 
+## Desktop and local server
+
+The macOS app uses [Tauri](https://github.com/tauri-apps/tauri) (MIT or Apache-2.0)
+and bundles a Python engine with [PyInstaller](https://pyinstaller.org/en/stable/license.html).
+Both desktop and browser Studio use [FastAPI](https://github.com/fastapi/fastapi)
+(MIT) and [Uvicorn](https://github.com/Kludex/uvicorn) (BSD-3-Clause).
+The desktop engine ships their license texts in `licenses/fastapi` and
+`licenses/uvicorn`. Browser installations use `requirements-gui.txt`.
+Each third-party package retains its own license.
+
 ## Native file export
 
 Skia (through skia-python) draws the PNG and vector PDF. Pillow decodes texture layers. pypdf writes physical page and trim boxes and checks the resulting dimensions. These dependencies are installed from [requirements.txt](requirements.txt). See the [Skia license](https://skia.googlesource.com/skia/+/main/LICENSE) and the [skia-python project](https://github.com/kyamagu/skia-python).
-
-The optional browser studio adds FastAPI and Uvicorn through `requirements-gui.txt` in the full repository. Each third-party package retains its own license.

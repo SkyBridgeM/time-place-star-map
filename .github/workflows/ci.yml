@@ -22,16 +22,21 @@ jobs:
         with:
           python-version: ${{ matrix.python-version }}
           cache: pip
-      - name: Install core and development dependencies
-        run: python -m pip install -r requirements-dev.txt
+          cache-dependency-path: |
+            requirements*.txt
+            requirements.lock
+            pyproject.toml
+      - name: Install and check core, Studio and test dependencies
+        run: |
+          python -m pip install -c requirements.lock -r requirements-dev.txt -r requirements-gui.txt
+          python -m pip check
+          python -c "import fastapi, uvicorn, tzfpy"
       - name: Validate Skill package
         run: python scripts/validate_skill.py .
       - name: Build the standalone Agent Skill
         run: python -m scripts.package_skill
       - name: Import and syntax smoke checks
         run: python -m compileall -q time_place_star_map app.py launch.py scripts
-      - name: Install GUI dependencies
-        run: python -m pip install -r requirements-gui.txt
       - uses: actions/cache@v4
         with:
           path: ~/.cache/time-place-star-map
@@ -44,6 +49,7 @@ jobs:
       - name: Check installed wheel resources outside the source tree
         run: |
           python -m pip install --no-deps .
+          python -m pip check
           cd "$RUNNER_TEMP"
           python - <<'PYTHON'
           from importlib.resources import files
@@ -60,6 +66,7 @@ jobs:
                   image.verify()
           from time_place_star_map.export import DESIGN, encode, settings
           assert len(DESIGN["editions"]) == 4
+          assert len(DESIGN["palettes"]) == 11  # plus edition originals
           cfg = {"studio": {"edition": "museum"}}
           assert encode([], settings(cfg), ("pdf",))["pdf"].startswith(b"%PDF")
           PYTHON

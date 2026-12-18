@@ -1,6 +1,7 @@
 certifi==2026.11.20
 contourpy==1.4.0
 cycler==0.12.1
+# Required by Matplotlib in Python installations, excluded from the desktop bundle.
 fonttools==4.69.1
 geographiclib==2.1
 geopy==2.5.0

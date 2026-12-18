@@ -15,6 +15,7 @@ module.exports = async (page, out) => {
   };
   const timings = {};
   await ready();
+  assert(await page.locator("#presets button").count() === 12, "Missing palettes");
   let renders = 0, words = 0, release, received;
   const held = new Promise(resolve => release = resolve);
   const captured = new Promise(resolve => received = resolve);
@@ -35,7 +36,7 @@ module.exports = async (page, out) => {
   await captured;
   assert(await page.isVisible("#stage canvas") && await page.isDisabled("#save"), "Lost preview or stale export");
   await page.fill("#label", "上海 · 外滩");
-  await page.fill("#message", "愿你每一次抬头，都能认出这片星空。");
+  await page.fill("#message", "愿你每一次抬头，\n都能认出这片星空。");
   for (const title of ["星", "星河", "星河 Shanghai"]) await page.fill("#heading", title);
   await ready();
   const before = await page.evaluate(() => document.querySelector("#stage canvas").toDataURL());
@@ -80,13 +81,15 @@ module.exports = async (page, out) => {
   const snapshot = () => page.evaluate(() => document.querySelector("#stage canvas").toDataURL());
   const preview = await snapshot();
   await download("project", "Shanghai.starmap");
+  const project = JSON.parse(require("node:fs").readFileSync(out + "Shanghai.starmap", "utf8"));
+  assert(project.version === "1.9.0" && project.schema_version === "1.4", "Wrong project version");
   const opened = page.waitForResponse(r => r.url().endsWith("/render"));
   await page.setInputFiles("#file", out + "Shanghai.starmap");
   await opened;
   await ready();
   assert(await page.inputValue("#heading") === "星河 · Shanghai" &&
     await page.inputValue("#label") === "上海 · 外滩" &&
-    await page.inputValue("#message") === "愿你每一次抬头，都能认出这片星空。" &&
+    await page.inputValue("#message") === "愿你每一次抬头，\n都能认出这片星空。" &&
     await page.isChecked("#bleed"), "Project mismatch");
   assert(await snapshot() === preview, "Preview changed on reopen");
   for (const fmt of ["SVG", "PNG", "PDF"]) {

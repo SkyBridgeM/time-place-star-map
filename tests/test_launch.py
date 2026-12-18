@@ -53,6 +53,7 @@ def test_remote_host_guard_classifies_loopback_only() -> None:
 
 
 def test_application_version():
+    import json
     import tomllib
 
     from time_place_star_map import __version__
@@ -62,10 +63,14 @@ def test_application_version():
         tomllib.loads((root / "pyproject.toml").read_text())["project"]["version"]
         == __version__
     )
-    assert (
-        f'version: "{__version__}"'
-        in (root / "time_place_star_map/studio/studio.js").read_text()
-    )
+    desktop = root / "desktop"
+    assert tomllib.loads((desktop / "Cargo.toml").read_text())["package"]["version"] == __version__
+    assert json.loads((desktop / "tauri.conf.json").read_text())["version"] == __version__
+    studio = root / "time_place_star_map/studio"
+    assert f"<small>{__version__}</small>" in (studio / "index.html").read_text(encoding="utf-8")
+    script = (studio / "studio.js").read_text(encoding="utf-8")
+    assert f'version: "{__version__}"' in script
+    assert 'schema_version: "1.4"' in script
 
 
 def test_launcher_handles_ctrl_c_without_traceback(monkeypatch, capsys) -> None:

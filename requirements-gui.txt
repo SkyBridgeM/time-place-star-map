@@ -1,4 +1,4 @@
-# Optional local browser GUI layer. Core/CLI users only need requirements.txt.
+# Local server for browser and desktop Studio. Core/CLI only needs requirements.txt.
 -r requirements.txt
 fastapi==0.168.3
 uvicorn==0.58.0

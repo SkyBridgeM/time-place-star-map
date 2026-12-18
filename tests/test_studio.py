@@ -99,7 +99,11 @@ def test_artwork_assets_in_installation():
 
 
 @pytest.mark.parametrize(
-    "version", ["1.4.0", "1.4.1", "1.4.2", "1.4.3", "1.5.0", "1.6.0", "1.7.0", "1.7.1"]
+    "version",
+    [
+        "1.4.0", "1.4.1", "1.4.2", "1.4.3", "1.5.0", "1.6.0",
+        "1.7.0", "1.7.1", "1.8.0", "1.8.1", "1.9.0",
+    ],
 )
 def test_studio_project_import(api, version):
     cfg = {

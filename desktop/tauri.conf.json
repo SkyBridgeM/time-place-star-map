@@ -1,5 +1,6 @@
 {
   "productName": "StarMap Studio",
+  "version": "1.9.0",
   "identifier": "com.tpsm.studio",
   "build": { "frontendDist": "loading" },
   "app": { "windows": [] },

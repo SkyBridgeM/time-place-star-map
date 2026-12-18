@@ -4,9 +4,10 @@ from PyInstaller.utils.hooks import collect_data_files
 
 datas = [("time_place_star_map/studio", "time_place_star_map/studio")]
 datas.append(("THIRD_PARTY_NOTICES.md", "."))
-tzf = distribution("tzfpy")
-datas.extend((str(tzf.locate_file(f)), "licenses/tzfpy")
-             for f in tzf.files if f.parent.name == "licenses")
+for package in ("tzfpy", "fastapi", "uvicorn"):
+    dist = distribution(package)
+    datas.extend((str(dist.locate_file(f)), f"licenses/{package}")
+                 for f in dist.files if f.parent.name == "licenses")
 for package in ("skyfield", "tzdata"):
     datas += collect_data_files(package)
 

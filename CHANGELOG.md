@@ -2,9 +2,14 @@
 
 ## 1.9.0
 
-- Add a macOS Tauri desktop app with native project dialogs and a supervised, authenticated loopback engine. Keep project schema 1.4.
-- Use FastAPI, NumPy Hipparcos parsing, offline tzfpy lookup and file-revision caching for astronomy data checks.
-- Share server-side SVG, PNG and PDF export. Process textures in strips and embed high-quality JPEGs in Celestial PDFs.
+- Ship StarMap Studio for macOS on Apple Silicon as an unsigned, unnotarized DMG. The Tauri shell opens `.starmap` files, offers native Open, Save and Save As dialogs, and manages the bundled Python engine. Windows scripts and CLI remain available while an installer is planned.
+- Add Amber, Plum, Frost, Moss, Sunset and Gold after the existing six palettes. All four editions support all 12 choices, with contrast tests for all 48 combinations.
+- Preserve manual dedication line breaks in the preview, saved projects and PNG, PDF and SVG exports. Normalize Windows line endings and retain automatic wrapping, the 160-character limit and the three-line maximum.
+- Download optional Chinese fonts with up to three concurrent jobs, mirror selection, failover, per-file progress and SHA-256 verification.
+- Replace NiceGUI with FastAPI and Uvicorn. Check host and origin, authenticate desktop API and texture requests with a session token, and stop the loopback engine when the desktop app exits.
+- Parse Hipparcos with NumPy instead of pandas, use tzfpy for offline time zones and reuse astronomy verification results until files change. Exclude fontTools from the desktop bundle while retaining Matplotlib’s Python dependencies.
+- Share server-side SVG, PNG and PDF export. Render textures in strips and embed high-quality JPEG textures in Celestial PDFs.
+- Restore and verify packaged symlinks, verify the DMG and include FastAPI, Uvicorn and tzfpy license files. Keep project schema `1.4` and test imports through 1.9.0.
 
 ## 1.8.1
 

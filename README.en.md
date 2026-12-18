@@ -6,7 +6,7 @@
 
 <p align="center">
   <strong>Choose a night you remember. Put its sky on your wall.</strong><br>
-  Map the stars above a place at a moment in time. Pick a palette, add a dedication and export a print from your local browser.
+  Map the stars above a place at a moment in time. Pick a palette, add a dedication and export a print from the desktop app or your local browser.
 </p>
 
 <p align="center">
@@ -28,6 +28,19 @@
 </p>
 
 ---
+
+## Download StarMap Studio for Apple Silicon
+
+Open [v1.9.0 on GitHub Releases](https://github.com/SkyBridgeM/time-place-star-map/releases/tag/v1.9.0) and download **StarMap Studio_1.9.0_aarch64.dmg** from Assets. Open the disk image and drag **StarMap Studio.app** to Applications. Python is included. The first render downloads and verifies the astronomy data.
+
+> [!WARNING]
+> **Unsigned open-source build.** This app has no Apple Developer ID signature or notarization. Check the download source and compare the DMG’s SHA-256 with the release notes. If macOS blocks launch and you trust the verified copy, run the following in Terminal to clear quarantine and other extended attributes on this app, then reopen it.
+
+```sh
+xattr -cr "/Applications/StarMap Studio.app"
+```
+
+**Windows** users can still use the [setup and launch scripts](#start) or the [Python CLI](#skill). A Windows installer is planned for a later release.
 
 ## One sky, four editions
 
@@ -66,9 +79,11 @@ The interface is in Chinese. The studio opens with an editable Shanghai example.
 1. Choose **新建** (New). Under **时间与地点** (Time and place), enter the local date and time at the observing site. Click any date or time field to open its picker, type a value, or scroll over the focused field to adjust it.
 2. Search for a place. Studio searches the bundled offline common-cities gazetteer first without network access, disambiguates homonymous cities, and fills coordinates and IANA time zones. If no local match is found, enter coordinates manually or explicitly click online OpenStreetMap lookup. If the clocks went back that day and the time occurs twice, choose the correct UTC offset.
 3. Click **生成星图** (Generate). Under **文字与星空** (Text and sky), edits to the title, message and printed place update automatically. Generate again after changing the time, location or sky details.
-4. Under **设计** (Design), choose a finished size and palette. Click **四版对比** below the preview and select a thumbnail to continue editing. Each layout keeps its own inks and shares the copy and print settings. Click **保存项目** (Save project) to download a `.starmap` file. Use **打开** (Open) to resume later. Generating a preview does not save the project.
+4. Under **设计** (Design), choose a finished size and palette. Click **四版对比** below the preview and select a thumbnail to continue editing. Each layout keeps its own inks and shares the copy and print settings. Click **保存项目** (Save project) to save a `.starmap` file. Use **打开** (Open) to resume later. Generating a preview does not save the project.
 
-Messages of up to 160 characters wrap across up to three lines. If the title, printed location or message falls below 8 pt at trim size, shorten it or increase the paper size. Daytime maps show stars above the horizon, usually invisible to the naked eye in daylight.
+**12 palettes** are available in each of the four layouts. The six new choices are Amber, Plum, Frost, Moss, Sunset and Gold. See the [swatches and configuration names](references/design.md).
+
+**Dedications** can contain up to 160 characters across three lines. Press Enter to set line breaks or let Studio balance the lines automatically. Saved projects and PNG, PDF and SVG exports preserve manual breaks. If the title, printed location or message falls below 8 pt at trim size, shorten it or increase the paper size. Daytime maps show stars above the horizon, usually invisible to the naked eye in daylight.
 
 ### Framing and language
 
@@ -80,7 +95,7 @@ Under 文字与星空 choose classic, Chinese, English or bilingual labels and n
 
 **Chinese typography** uses bold Song for Museum, heavy Song with sans-serif captions for Editorial, Kai with light Song for Celestial and a sans-serif hierarchy for Archive. Latin runs retain the edition’s typeface. Local fallbacks include Songti, Kaiti, PingFang, Microsoft YaHei, Source Han and Noto CJK. Install a suitable font and restart if a glyph is missing. Studio bundles seven Latin fonts, offers four presets and can download seven verified Chinese fonts. Layouts refresh when the font set changes. Saved projects do not embed fonts and may reflow on another computer. Keep exported files to preserve outlines and check the font license for your intended use.
 
-**Caching and compatibility**. Studio holds up to four scenes for the current observation. The process keeps up to eight projections keyed by UTC instant, coordinates, time zone, fold and data file metadata. Layouts still need to draw their own backgrounds. Reopen the project after replacing local data. Restarting the service clears memory caches. The project schema remains 1.4 and supports 1.4.0–1.6.0 files.
+**Caching and compatibility**. Studio holds up to four scenes for the current observation. The process keeps up to eight projections keyed by UTC instant, coordinates, time zone, fold and data file metadata. Layouts still need to draw their own backgrounds. Reopen the project after replacing local data. Restarting the service clears memory caches. The project schema remains 1.4 and supports 1.4.0–1.9.0 files.
 
 ### Sky notes
 
