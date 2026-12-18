@@ -146,11 +146,12 @@ button:hover,
 }
 #presets {
   margin: 13px 0;
-  display: flex;
-  justify-content: space-between;
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 6px;
 }
 .sw {
-  width: 14.7%;
+  width: 100%;
   height: 33px;
   padding: 3px;
   border: 1px solid transparent;
@@ -305,6 +306,9 @@ footer {
   color: #555d53;
 }
 @media (max-width: 760px) {
+  .sw {
+    height: 44px;
+  }
   header {
     height: 54px;
     padding: 0 15px;

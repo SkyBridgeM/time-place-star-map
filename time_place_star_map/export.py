@@ -11,7 +11,10 @@ from pypdf import PdfReader
 from .engine import StarMapEngine
 from .render import EDITIONS, project_config, render
 
-PALETTES = ("original", "pine", "blue", "clay", "wine", "mono")
+PALETTES = (
+    "original", "pine", "blue", "clay", "wine", "mono",
+    "amber", "plum", "frost", "moss", "sunset", "gold",
+)
 DESIGN = json.loads(
     (Path(__file__).with_name("studio") / "design.json").read_text(encoding="utf-8")
 )

@@ -9,7 +9,14 @@ Set `studio.edition` to one of these lowercase identifiers.
 | `celestial` | Deep blue sky and a procedural Milky Way | A luminous night scene |
 | `archive` | Teal field, coordinate grid and ecliptic | An observing record |
 
-Choose `studio.palette` from `original`, `pine`, `blue`, `clay`, `wine`, or `mono`. The last two editions use dark variants. For exact colours, `studio.inks` overrides the palette. Supply six quoted RGB hex values in order of paper, sky, stars, headline, secondary text or detail, and accent. The accent controls engravings, lines, glow or grid depending on the edition. Keep stars distinct from the sky and text distinct from paper.
+Choose `studio.palette` from the swatches below, listed in Studio order. `original` keeps each edition’s own colours. Museum and Editorial share the light variants of the other presets. Celestial and Archive use their dark variants.
+
+| 1 | 2 | 3 | 4 | 5 | 6 |
+| --- | --- | --- | --- | --- | --- |
+| 原色 `original` | 松烟 `pine` | 青花 `blue` | 陶红 `clay` | 葡萄酒 `wine` | 黑白 `mono` |
+| 琥珀 `amber` | 黛紫 `plum` | 霜蓝 `frost` | 苔绿 `moss` | 落日 `sunset` | 鎏金 `gold` |
+
+For exact colours, `studio.inks` overrides the palette. Supply six quoted RGB hex values in order of paper, sky, stars, headline, secondary text or detail, and accent. The accent controls engravings, lines, glow or grid depending on the edition. Studio checks for a contrast ratio of at least 3:1 between stars and sky and between both text colours and paper. Museum also requires 3:1 between disc and paper and 2:1 between engravings and disc. Archive requires 2:1 between ecliptic and disc.
 
 ```yaml
 studio:
