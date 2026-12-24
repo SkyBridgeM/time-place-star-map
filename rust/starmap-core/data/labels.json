@@ -1,0 +1,227 @@
+{
+  "objects": {
+    "Sun": "太阳",
+    "Moon": "月球",
+    "Mercury": "水星",
+    "Venus": "金星",
+    "Mars": "火星",
+    "Jupiter": "木星",
+    "Saturn": "土星",
+    "Sirius": "天狼星",
+    "Canopus": "老人星",
+    "Arcturus": "大角星",
+    "Vega": "织女一",
+    "Capella": "五车二",
+    "Rigel": "参宿七",
+    "Procyon": "南河三",
+    "Betelgeuse": "参宿四",
+    "Achernar": "水委一",
+    "Hadar": "马腹一",
+    "Altair": "河鼓二",
+    "Acrux": "十字架二",
+    "Aldebaran": "毕宿五",
+    "Antares": "心宿二",
+    "Spica": "角宿一",
+    "Pollux": "北河三",
+    "Fomalhaut": "北落师门",
+    "Deneb": "天津四",
+    "Regulus": "轩辕十四",
+    "Adhara": "弧矢七",
+    "Castor": "北河二",
+    "Bellatrix": "参宿五",
+    "Elnath": "五车五",
+    "Alnilam": "参宿二",
+    "Alioth": "玉衡",
+    "Dubhe": "天枢",
+    "Alkaid": "摇光",
+    "Hamal": "娄宿三",
+    "Diphda": "土司空",
+    "Alpheratz": "壁宿二",
+    "Ursa Major": "大熊座",
+    "Cygnus": "天鹅座",
+    "Orion": "猎户座",
+    "Pegasus": "飞马座",
+    "Leo": "狮子座",
+    "Lyra": "天琴座",
+    "Taurus": "金牛座",
+    "Scorpius": "天蝎座",
+    "Carina": "船底座",
+    "Pavo": "孔雀座",
+    "Phoenix": "凤凰座",
+    "Dorado": "剑鱼座",
+    "Aquila": "天鹰座"
+  },
+  "bright": [
+    [
+      32349,
+      "Sirius"
+    ],
+    [
+      30438,
+      "Canopus"
+    ],
+    [
+      69673,
+      "Arcturus"
+    ],
+    [
+      91262,
+      "Vega"
+    ],
+    [
+      24608,
+      "Capella"
+    ],
+    [
+      24436,
+      "Rigel"
+    ],
+    [
+      37279,
+      "Procyon"
+    ],
+    [
+      27989,
+      "Betelgeuse"
+    ],
+    [
+      7588,
+      "Achernar"
+    ],
+    [
+      68702,
+      "Hadar"
+    ],
+    [
+      97649,
+      "Altair"
+    ],
+    [
+      60718,
+      "Acrux"
+    ],
+    [
+      21421,
+      "Aldebaran"
+    ],
+    [
+      80763,
+      "Antares"
+    ],
+    [
+      65474,
+      "Spica"
+    ],
+    [
+      37826,
+      "Pollux"
+    ],
+    [
+      113368,
+      "Fomalhaut"
+    ],
+    [
+      102098,
+      "Deneb"
+    ],
+    [
+      49669,
+      "Regulus"
+    ],
+    [
+      33579,
+      "Adhara"
+    ],
+    [
+      36850,
+      "Castor"
+    ],
+    [
+      25336,
+      "Bellatrix"
+    ],
+    [
+      25428,
+      "Elnath"
+    ],
+    [
+      26311,
+      "Alnilam"
+    ],
+    [
+      62956,
+      "Alioth"
+    ],
+    [
+      54061,
+      "Dubhe"
+    ],
+    [
+      67301,
+      "Alkaid"
+    ],
+    [
+      9884,
+      "Hamal"
+    ],
+    [
+      3419,
+      "Diphda"
+    ],
+    [
+      677,
+      "Alpheratz"
+    ]
+  ],
+  "light": {
+    "白昼": "Day",
+    "夜间": "Night",
+    "民用晨昏": "Civil twilight",
+    "天文晨昏": "Astronomical twilight",
+    "航海晨昏": "Nautical twilight",
+    "极昼": "Polar day",
+    "极夜": "Polar night"
+  },
+  "phase": {
+    "新月": "New moon",
+    "蛾眉月": "Waxing crescent",
+    "上弦月": "First quarter",
+    "盈凸月": "Waxing gibbous",
+    "满月": "Full moon",
+    "亏凸月": "Waning gibbous",
+    "下弦月": "Last quarter",
+    "残月": "Waning crescent"
+  },
+  "guidance": {
+    "en": [
+      "North up, east left. Azimuth runs east from north. Altitude starts at the horizon.",
+      "Solar altitude sets day, civil, nautical and astronomical twilight, then night",
+      "at 0°, −6°, −12° and −18°. Polar day and night use the entire local date.",
+      "No refraction. Daylight, weather, light pollution and obstacles affect visibility."
+    ],
+    "both": [
+      "北上东左。方位自北向东，高度从地平线起算。未计折射。",
+      "North up, east left. Azimuth east from north. Altitude above horizon. No refraction.",
+      "太阳高度 0°、−6°、−12°、−18° 分隔白昼、三段晨昏与夜间。极昼夜按当地整日判断。",
+      "Sun at 0°, −6°, −12°, −18° bounds civil, nautical and astronomical twilight. Polar states use full days.",
+      "日光、天气、光污染及遮挡会影响肉眼可见性。",
+      "Daylight, weather, light pollution and obstacles affect visibility."
+    ],
+    "zh": [
+      "北上东左。方位从正北向东量，高度从地平线起算，未计大气折射。",
+      "太阳中心高度自 0°、−6°、−12°、−18° 向下依次分隔白昼、",
+      "民用、航海、天文晨昏与夜间。极昼或极夜按当地整日判断。",
+      "列出几何位置。日光、天气、光污染和遮挡会影响肉眼可见性。"
+    ]
+  },
+  "directions": {
+    "N": "北",
+    "NE": "东北",
+    "E": "东",
+    "SE": "东南",
+    "S": "南",
+    "SW": "西南",
+    "W": "西",
+    "NW": "西北"
+  }
+}

@@ -61,3 +61,6 @@ node_modules/
 # Tauri build outputs
 desktop/target/
 desktop/gen/
+
+# Rust workspace
+/rust/target/

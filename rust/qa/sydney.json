@@ -1,0 +1,9 @@
+{
+  "format":"time-place-star-map","version":"1.9.0","schema_version":"1.4",
+  "config":{
+    "event":{"date":"2024-07-18","time":"21:00","place":"悉尼 · Sydney","latitude":-33.86,"longitude":151.21,"timezone":"Australia/Sydney"},
+    "display_metadata":{"title":"同一片星空 · One Sky","custom_message":"愿你每次抬头，都能找到回家的星光。"},
+    "studio":{"edition":"museum","palette":"original","language":"zh","font_style":"default","options":{"engravings":true,"lines":true,"labels":true,"moon":true,"sun":false}},
+    "print":{"paper_size":"A2","bleed_mm":3,"reading_page":true}
+  }
+}

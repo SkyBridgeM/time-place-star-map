@@ -1,0 +1,6 @@
+[workspace]
+members = ["starmap-core", "starmap-cli"]
+resolver = "3"
+
+[profile.release]
+strip = true

@@ -1,0 +1,82 @@
+[
+  {
+    "id": "de440s",
+    "label": "JPL 星历 (DE440s)",
+    "filename": "de440s.bsp",
+    "expected_bytes": 32726016,
+    "sha256": "c1c7feeab882263fc493a9d5a5b2ddd71b54826cdf65d8d17a76126b260a49f2",
+    "dir": "skyfield"
+  },
+  {
+    "id": "hipparcos",
+    "label": "Hipparcos 星表",
+    "filename": "hip_main.dat",
+    "expected_bytes": 53316318,
+    "sha256": "58ceabb104d647160d9437ce6e513a02a036bb4ad9f8879a5a22fd52943616e0",
+    "dir": "skyfield"
+  },
+  {
+    "id": "stellarium",
+    "label": "Stellarium 星座连线",
+    "filename": "western-014fbb5e59233d133c22f9811af96b67d05a95c9.json",
+    "expected_bytes": 107520,
+    "sha256": "a861accd345249a185a5ecfc2a516f34291c0aa52f4bb8d8337ffc53e9cef6b9",
+    "dir": "stellarium"
+  },
+  {
+    "id": "fandol_song_bold",
+    "label": "Fandol 粗宋",
+    "filename": "FandolSong-Bold.otf",
+    "sha256": "ffa76a70e128947a4dd22151d5ee829b23e24ce3cb6fe8ad49891cd1c2d9e9b9",
+    "dir": "fonts",
+    "expected_bytes": 5777588
+  },
+  {
+    "id": "fandol_kai",
+    "label": "Fandol 楷体",
+    "filename": "FandolKai-Regular.otf",
+    "sha256": "ea7e7fb4f9b3ac694a68d43946e04d21deed6e8c29a7c2d3081e1a4138f2f827",
+    "dir": "fonts",
+    "expected_bytes": 7790552
+  },
+  {
+    "id": "lxgw_neo_zhisong",
+    "label": "霞鹜新致宋",
+    "filename": "LXGWNeoZhiSong.ttf",
+    "sha256": "fd5856f9e43513ab1ed6e50abd057b37b50f15faae1ff292c028049f168cb44f",
+    "dir": "fonts",
+    "expected_bytes": 10483620
+  },
+  {
+    "id": "source_han_serif_heavy",
+    "label": "思源宋体 Heavy",
+    "filename": "SourceHanSerifSC-Heavy.otf",
+    "sha256": "053e911fdb1a55d4d8512a1f11203f1fb9a7291e34bc260474b8c80358c69fa6",
+    "dir": "fonts",
+    "expected_bytes": 11862952
+  },
+  {
+    "id": "source_han_sans_medium",
+    "label": "思源黑体 Medium",
+    "filename": "SourceHanSansSC-Medium.otf",
+    "sha256": "a94e558a2fe972bee4f46bce0843abff37063fd68c33f1e7d9058f6f09432b01",
+    "dir": "fonts",
+    "expected_bytes": 8406556
+  },
+  {
+    "id": "source_han_sans_regular",
+    "label": "思源黑体 Regular",
+    "filename": "SourceHanSansSC-Regular.otf",
+    "sha256": "e2bc8a2e7f37474b774fff8db758681ece40bb6947a90d571bce9dd60671a8e4",
+    "dir": "fonts",
+    "expected_bytes": 8429224
+  },
+  {
+    "id": "lxgw_wenkai_lite",
+    "label": "霞鹜文楷 Lite",
+    "filename": "LXGWWenKaiLite-Regular.ttf",
+    "sha256": "f799a538a3355877e597a0ae04050e897932c9ae7689eb9227c2953c5dd549ea",
+    "dir": "fonts",
+    "expected_bytes": 13949472
+  }
+]
