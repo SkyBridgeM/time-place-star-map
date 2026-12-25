@@ -1,5 +1,14 @@
 # Changelog
 
+## 2.0.0
+
+- Rewrite the desktop engine in pure Rust (`starmap-core` + `starmap-cli`), linking directly inside the Tauri 2.0 macOS app and completely removing the bundled Python runtime, PyInstaller sidecar, loopback HTTP server, and C++ Skia/FreeType dependencies.
+- Shrink the Apple Silicon macOS DMG from 62.22 MiB to 16.08 MiB (25.23 MiB `.app`), reducing Mach-O signing targets from 106 to 1 single executable and cutting idle RSS roughly in half (~253–272 MiB).
+- Add four new pure-vector editions—**Folio** (ink-on-paper letterpress colophon), **Oriental** (vertical Chinese scroll with automatic English horizontal fallback), **Horizon** (split-field horizon crossover), and **Meridian** (asymmetric Swiss constructivist poster)—expanding Studio to 8 editions × 12 palettes (96 combinations) with an 8-edition comparison gallery.
+- Add instant bilingual **English / Chinese UI** switching (`EN / 中文`) in the Studio header with system-locale auto-detection, persistent preference, and live macOS window title and native menu bar localization.
+- Implement native Rust astronomy (NAIF DAF/SPK Type 2 DE440s, Hipparcos, Stellarium, IAU 2006 + 2000B nutation, relativistic aberration and deflection, embedded cross-platform IANA TZDB), procedural 5050² Milky Way generation, `rustybuzz` + `ttf-parser` vector text outlining (with improved Chinese pause-punctuation line balancing), `tiny-skia` 4000 px PNG rasterization, and single-pass `pdf-writer` prepress PDF output with explicit `MediaBox`/`BleedBox`/`TrimBox` and `/PrintScaling /None`.
+- Keep full backward compatibility with `schema_version: "1.4"` `.starmap` projects (1.4.0–1.9.0) and preserve explicit opt-in privacy boundaries for online OpenStreetMap search and concurrent SHA-256-verified astronomy/CJK font downloads.
+
 ## 1.9.0
 
 - Ship StarMap Studio for macOS on Apple Silicon as an unsigned, unnotarized DMG. The Tauri shell opens `.starmap` files, offers native Open, Save and Save As dialogs, and manages the bundled Python engine. Windows scripts and CLI remain available while an installer is planned.
