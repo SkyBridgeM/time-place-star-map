@@ -42,19 +42,20 @@ xattr -cr "/Applications/StarMap Studio.app"
 
 **Windows** 安装包计划在后续版本补齐。目前仍支持[安装和启动脚本](#start)及 [Python 命令行](#skill)。
 
-### 从源码构建 macOS 桌面版
+### 在本地构建 2.0.0 桌面版
 
-在非 iCloud 本地目录使用 Xcode 命令行工具、Rust、Python 3.14 和 Tauri CLI 2。若未安装 cargo-tauri，脚本通过 npx 调用官方 CLI 2.13.1。
+本分支的 Apple Silicon 桌面版直接链接 Rust 核心，支持八版式和十二套配色。旧版浏览器与 Python 命令行仍保留。桌面端沿用 1.4 项目格式，已有四组色槽的项目会补上新版式原色。首次使用可点击「下载天文数据」，字体包在「文字与星空」中单独下载。只有点击「在线搜索」才会把输入的地名发给 OpenStreetMap。
+
+安装 Xcode 命令行工具、Rust stable（含 rustfmt 和 Clippy）、Tauri CLI 2。没有 cargo-tauri 时脚本使用 npx 调用 CLI 2.13.1。Rust 测试需要已校验的天文数据与中文字体缓存。空缓存可先从仓库根目录执行以下命令，在本地应用中下载资源。
 
 ```sh
-uv venv --python 3.14
-uv pip install -r requirements-build.txt
-scripts/build_macos.sh
+cd desktop
+cargo run --release --locked
 ```
 
-脚本先用 PyInstaller 生成 onedir，再构建应用、恢复并核验软链接，最后生成并验证 DMG。产物在 `desktop/target/release/bundle/{macos,dmg}`，未做 Developer ID 签名或公证。
+回到仓库根目录运行 `scripts/build_macos_v2.sh`。脚本检查两个 Cargo 工程，打包、临时签名并校验 DMG。产物在 `desktop/target/release/bundle/{macos,dmg}`。构建及应用运行均不依赖 Python。当前为本地测试版本，未做 Developer ID 签名或公证。
 
-已有离线天文数据时，关闭其他 StarMap 实例，在仓库根目录执行 `.venv/bin/python scripts/check_macos.py`。它复制数据到独立 HOME，在应用副本上使用 Cargo 的 `acceptance` 功能测试项目读写、三格式导出、正常退出和强杀回收。结果写入 `build/desktop-*/results.json`。正式构建默认关闭该功能。
+[桌面验收记录](docs/V20_M2_DESKTOP_REPORT.md)说明了如何用独立的外部脚本运行三轮 DMG 验收。正式构建关闭 Cargo 的 `acceptance` 功能。
 
 ## 同一片星空，四种版式
 
@@ -113,7 +114,7 @@ Museum 新项目默认启用「扩充版画」，旧项目保留原四幅图案�
 
 **中文排版**　Museum 用粗宋标题和常规宋体，Editorial 用特粗宋标题配黑体，Celestial 用楷体标题配细宋，Archive 用中黑标题配常规和细黑。拉丁字母沿用各版西文字体。程序按字符查找本机字体，优先使用宋体、楷体、苹方、微软雅黑或思源与 Noto CJK 系列。缺字时按提示换字或安装字体后重启。应用内置七款西文字体，可在「文字与星空」切换四种字体预设，或按需下载并校验七款中文字体。更新字体后会自动重排，校验失败时可重试。保存的项目文件不嵌入字体，跨设备打开可能重新排版。如需固定字形，请保留导出文件，并确认所用字体许可适合预期用途。
 
-**缓存和兼容性**　工作室保留当前观测的四版画面。进程内最多缓存 8 组星位，按 UTC 时刻、经纬度、时区、重复时刻和天文数据文件状态区分。切换版式仍需绘制各自的背景。更新本地数据后重新打开项目，退出服务可清空内存缓存。项目格式沿用 1.4，可打开 1.4.0–1.9.0 项目。
+**缓存和兼容性**　桌面版保留当前观测的八版画面，浏览器版保留四版画面。浏览器服务进程内最多缓存 8 组星位，按 UTC 时刻、经纬度、时区、重复时刻和天文数据文件状态区分。切换版式仍需绘制各自的背景。更新本地数据后重新打开项目，退出服务可清空内存缓存。项目格式沿用 1.4，可打开 1.4.0–1.9.0 项目。
 
 ### 那一天的天空
 
@@ -172,7 +173,7 @@ python scripts/generate.py --config examples/example-config.yaml --output output
 
 应用会在读取前校验 DE440s、Hipparcos 和 Stellarium 的 SHA-256。下载失败或内容不符时自动切换来源，只有通过校验的新文件才会替换旧缓存。三份文件齐备后，使用固定坐标和时区可离线生成常用年代的星图。
 
-工作室默认离线查询。只有点「联网查询 OpenStreetMap」才会将当前查询文字发送给 Nominatim。命令行读取无坐标的普通配置时默认查本地库，显式传入 `--online` 才使用在线服务。Python 查询用 `mode="online"`，导出用 `online=True`。旧参数 `auto` 现在只查本地库。已保存的项目须有确认的坐标。工作室默认监听 `127.0.0.1`，请勿直接暴露到公网。
+工作室默认离线查询。只有点「在线搜索」才会将当前查询文字发送给 Nominatim。命令行读取无坐标的普通配置时默认查本地库，显式传入 `--online` 才使用在线服务。Python 查询用 `mode="online"`，导出用 `online=True`。旧参数 `auto` 现在只查本地库。已保存的项目须有确认的坐标。2.0 桌面版通过进程内 IPC 工作。旧版浏览器服务默认监听 `127.0.0.1`，请勿直接暴露到公网。
 
 </details>
 

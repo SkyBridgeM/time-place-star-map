@@ -12,15 +12,34 @@ use std::{
 };
 
 #[derive(Deserialize)]
-struct Spec {
-    id: String,
-    label: String,
-    dir: String,
-    filename: String,
-    expected_bytes: u64,
-    sha256: String,
+pub struct CacheSpec {
+    pub id: String,
+    pub label: String,
+    pub dir: String,
+    pub filename: String,
+    pub expected_bytes: u64,
+    pub sha256: String,
 }
-static SPECS: LazyLock<Vec<Spec>> =
+impl CacheSpec {
+    pub fn verify(&self, file: &mut fs::File) -> io::Result<bool> {
+        use std::io::Seek;
+        file.rewind()?;
+        Ok(file.metadata()?.len() == self.expected_bytes && digest_file(file)? == self.sha256)
+    }
+}
+fn digest_file(file: &mut fs::File) -> io::Result<String> {
+    let mut hash = Sha256::new();
+    let mut buf = vec![0; 128 * 1024];
+    loop {
+        let n = file.read(&mut buf)?;
+        if n == 0 {
+            break;
+        }
+        hash.update(&buf[..n]);
+    }
+    Ok(hex(&hash.finalize()))
+}
+pub static SPECS: LazyLock<Vec<CacheSpec>> =
     LazyLock::new(|| serde_json::from_str(include_str!("../data/cache.json")).unwrap());
 
 #[derive(PartialEq, Eq, Clone, Debug)]
@@ -60,24 +79,14 @@ pub struct DataCache {
 impl DataCache {
     fn digest(&mut self, path: &Path, rev: Revision) -> io::Result<&str> {
         if !self.hashes.get(path).is_some_and(|v| v.0 == rev) {
-            let mut hash = Sha256::new();
-            let mut file = fs::File::open(path)?;
-            let mut buf = vec![0; 128 * 1024];
-            loop {
-                let n = file.read(&mut buf)?;
-                if n == 0 {
-                    break;
-                }
-                hash.update(&buf[..n]);
-            }
+            let digest = digest_file(&mut fs::File::open(path)?)?;
             if revision(path)? != rev {
                 return Err(io::Error::other("file changed during verification"));
             }
             if self.hashes.len() >= 64 {
                 self.hashes.clear()
             }
-            self.hashes
-                .insert(path.into(), (rev, hex(&hash.finalize())));
+            self.hashes.insert(path.into(), (rev, digest));
         }
         Ok(&self.hashes[path].1)
     }

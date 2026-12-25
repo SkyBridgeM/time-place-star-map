@@ -10,7 +10,7 @@ for (const [k, v] of Object.entries(sizes))
 let id = 0,
   inks = originals.map((a) => a.slice()),
   serial = 0,
-  selected = [0, 0, 0, 0],
+  selected = editions.map(() => 0),
   art = null,
   minScale = {},
   job = false;
@@ -27,19 +27,24 @@ function getPalette(n) {
 function ink(n) {
   return "#" + inks[id][n];
 }
+function recolor(immediate = false) {
+  if (desktop && art) queueWords(immediate);
+  else if (desktop && $("generate").disabled) load(id);
+  else render();
+}
 function palette(n) {
   dirty = true;
   inks[id] = getPalette(n).slice();
   selected[id] = n;
   controls();
-  render();
+  recolor(true);
 }
 function change(i, h) {
   dirty = true;
   inks[id][i] = h.toLowerCase();
   selected[id] = -1;
   refresh();
-  render();
+  recolor();
 }
 function refresh() {
   $("paletteName").textContent = paletteNames[selected[id]] || "自定义";
@@ -174,10 +179,17 @@ function check(allowDraft = false) {
   $("warnings").textContent = warnings.join(" ");
   return ok && (allowDraft || !small);
 }
+const editionNames = ["博物", "刊物", "星穹", "档案", "活版典籍", "东方素笺", "天际", "子午"];
+if (desktop) $("editions").classList.add("eight");
 editions.forEach((name, n) => {
   let b = document.createElement("button");
   b.className = "tile";
   b.innerHTML = '<i style="background:#' + originals[n][1] + '"></i>' + name;
+  if (desktop) {
+    const label = document.createElement("span");
+    label.textContent = editionNames[n];
+    b.append(label);
+  }
   b.onclick = () => {
     if (n !== id) {
       dirty = true;
@@ -396,7 +408,8 @@ for (let el of document.querySelectorAll(
 for (let key of ["w", "h", "size", "bleed"])
   $(key).oninput = () => {
     dirty = true;
-    render();
+    if (desktop && check(true)) recolor();
+    else render();
   };
 function payload(n = id) {
   let event = {};
@@ -414,10 +427,43 @@ function payload(n = id) {
     language: $("language").value,
     font_style: $("fontStyle").value,
     edition: editions[n].toLowerCase(),
+    ...(desktop ? {
+      inks: inks[n],
+      subtitle: sourceConfig.display_metadata?.subtitle,
+      print: printSettings(),
+    } : {}),
     options: Object.fromEntries(options.map((k) => [k, $(k).checked])),
   };
 }
+async function desktopScene(payload) {
+  const buffer = await desktop.invoke("preview", { payload });
+  const size = new DataView(buffer).getUint32(0, true);
+  const scene = JSON.parse(new TextDecoder().decode(new Uint8Array(buffer, 4, size)));
+  for (const item of scene.items || []) {
+    if (item[0] !== "img") continue;
+    const [type, start, length] = item[5];
+    item[5] = new Blob([new Uint8Array(buffer, 4 + size + start, length)], { type });
+  }
+  return scene;
+}
 async function api(operation, payload) {
+  if (desktop) {
+    try {
+      if (operation === "render") return await desktopScene(payload);
+      if (operation === "prepare-data" || operation === "prepare-fonts") {
+        const progress = new desktop.Channel();
+        progress.onmessage = renderDataStatus;
+        try {
+          return await desktop.invoke("prepare", { fonts: operation === "prepare-fonts", progress });
+        } finally {
+          progress.onmessage = () => {};
+        }
+      }
+      return await desktop.invoke("studio_api", { operation, payload });
+    } catch (error) {
+      throw Error(String(error));
+    }
+  }
   const res = await studioFetch("/studio/api/" + operation, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -449,7 +495,7 @@ async function runSearch(mode) {
     if (list.length) {
       hint.textContent =
         mode === "online"
-          ? "在线结果（OpenStreetMap），选择一个确认地点："
+          ? "在线结果 © OpenStreetMap contributors · 选择一个确认地点"
           : "离线城市匹配（未联网），选择一个确认地点：";
     } else if (mode === "offline") {
       hint.textContent =
@@ -490,7 +536,7 @@ async function runSearch(mode) {
       const online = document.createElement("button");
       online.type = "button";
       online.id = "onlineSearch";
-      online.textContent = "联网查询 OpenStreetMap（将发送当前输入的地名）";
+      online.textContent = "在线搜索 · OpenStreetMap（将发送当前输入的地名）";
       online.onclick = () => runSearch("online");
       $("results").append(online);
     }
@@ -526,12 +572,13 @@ function syncLabels() {
     id !== 3 && (id !== 0 || !$("engravings").checked);
 }
 function signature(req) {
-  return JSON.stringify([req.event.display_place, req.heading, req.message, req.font_style]);
+  return JSON.stringify([req.event.display_place, req.heading, req.message, req.font_style, req.inks, req.print?.width_mm, req.print?.height_mm, req.print?.bleed_mm]);
 }
 
 async function sceneFor(n, seq, quality = "preview") {
   const req = payload(n);
   let scene = scenes.get(n);
+  if (desktop && scene?.signature !== signature(req)) scene = null;
   if (scene) {
     try {
       await prepare(scene.items, quality);
@@ -559,6 +606,7 @@ async function sceneFor(n, seq, quality = "preview") {
   // Words may have changed during the initial render or image decode.
   while (seq === serial && scene.signature !== signature(payload(n))) {
     const latest = payload(n);
+    if (desktop) return sceneFor(n, seq, quality);
     const words = await api("words", latest);
     if (seq !== serial) return;
     if (!words.items) throw Error("请先确认观测时间。");
@@ -576,13 +624,13 @@ async function sceneFor(n, seq, quality = "preview") {
   return scene;
 }
 
-function queueWords() {
+function queueWords(immediate = false) {
   clearTimeout(wordTimer);
   const seq = ++serial;
   updating = true;
   $("notice").textContent = "";
   check();
-  wordTimer = setTimeout(async () => {
+  const refreshScene = async () => {
     try {
       const scene = await sceneFor(id, seq);
       if (seq !== serial) return;
@@ -593,7 +641,9 @@ function queueWords() {
     } catch (error) {
       if (seq === serial) $("notice").textContent = error.message;
     }
-  }, 120);
+  };
+  if (immediate) refreshScene();
+  else wordTimer = setTimeout(refreshScene, desktop ? 65 : 120);
 }
 
 $("compare").onclick = async () => {
@@ -615,7 +665,7 @@ $("compare").onclick = async () => {
   $("gallery").replaceChildren(...cards);
   $("compareMeta").textContent = $("caption").textContent + " · " + $("meta").textContent;
   dialog.showModal();
-  for (const n of [id, ...[0, 1, 3, 2].filter(i => i !== id)]) {
+  for (const n of [id, ...editions.map((_, i) => i).filter(i => i !== id)]) {
     try {
       const scene = await sceneFor(n, seq, "thumb");
       if (!dialog.open || token !== comparison || seq !== serial) return;
@@ -702,27 +752,39 @@ async function load(n) {
   }
 }
 $("generate").onclick = () => load(id);
+let sourceConfig = {};
+const paletteKeys = ["original", "pine", "blue", "clay", "wine", "mono", "amber", "plum", "frost", "moss", "sunset", "gold"];
 function restore(c, demo = false) {
   const st = c.studio || {},
     ev = c.event || {},
     pr = c.print || {},
     dm = c.display_metadata || {};
   const index = editions.findIndex((s) => s.toLowerCase() === st.edition);
-  const colors = st.inks || originals;
+  const colors = originals.map((a) => a.slice());
+  if (Array.isArray(st.inks) && st.inks.length === 6 && index >= 0) {
+    colors[index] = st.inks;
+  } else if (st.inks != null) {
+    if (!Array.isArray(st.inks) || ![4, editions.length].includes(st.inks.length))
+      throw Error("项目中的颜色格式无效。");
+    st.inks.forEach((row, i) => (colors[i] = row));
+  } else if (index >= 0 && paletteKeys.indexOf(st.palette) > 0) {
+    colors[index] = editionPalette(index, paletteKeys.indexOf(st.palette));
+  }
   if (
     !Array.isArray(colors) ||
-    colors.length !== 4 ||
+    colors.length !== editions.length ||
     !colors.every(
       (a) =>
         Array.isArray(a) &&
         a.length === 6 &&
-        a.every((h) => typeof h === "string" && /^[a-f0-9]{6}$/i.test(h)),
+        a.every((h) => typeof h === "string" && /^#?[a-f0-9]{6}$/i.test(h)),
     )
   )
     throw Error("项目中的颜色格式无效。");
   if (typeof pr.paper_size !== "string" && pr.paper_size != null)
     throw Error("项目尺寸无效。");
   if (st.edition && index === -1) throw Error("此版式需要更新的应用版本。");
+  sourceConfig = c;
   searchSeq++;
   $("results").replaceChildren();
   $("placeHint").hidden = false;
@@ -787,9 +849,9 @@ function restore(c, demo = false) {
   $("readingPage").checked = pr.reading_page === true;
   $("save").textContent = buttonText();
   $("bleed").checked = +pr.bleed_mm === 3;
-  inks = colors.map((c) => c.slice());
+  inks = colors.map((c) => c.map(h => h.replace(/^#/, "").toLowerCase()));
   selected = inks.map((v, i) =>
-    [originals[i], ...(i >= 2 ? dark : palettes)].findIndex(
+    [originals[i], ...(paletteMode[i] === "dark" ? dark : palettes)].findIndex(
       (a) => a.join() === v.join(),
     ),
   );
@@ -879,26 +941,31 @@ function download(blob, suffix, name = fileName()) {
   link.click();
   setTimeout(() => URL.revokeObjectURL(link.href), 60000);
 }
+function printSettings() {
+  const { w, h, b } = geometry();
+  return {
+    ...sourceConfig.print,
+    paper_size: $("size").value.startsWith("A") ? $("size").value : "custom",
+    width_mm: w,
+    height_mm: h,
+    bleed_mm: b,
+    reading_page: $("readingPage").checked,
+  };
+}
 function projectDocument() {
-  const { event, heading, message, edition, options } = payload(),
-    { w, h, b } = geometry();
+  const { event, heading, message, edition, options } = payload();
   return {
     format: "time-place-star-map",
-    version: "1.9.0",
+    version: desktop ? "2.0.0" : "1.9.0",
     schema_version: "1.4",
     config: {
+      ...sourceConfig,
       event,
-      display_metadata: { title: heading, custom_message: message },
-      print: {
-        paper_size: $("size").value.startsWith("A")
-          ? $("size").value
-          : "custom",
-        width_mm: w,
-        height_mm: h,
-        bleed_mm: b,
-        reading_page: $("readingPage").checked,
-      },
+      display_metadata: { ...sourceConfig.display_metadata, title: heading, custom_message: message },
+      print: printSettings(),
       studio: {
+        ...sourceConfig.studio,
+        ...(desktop ? { palette: paletteKeys[selected[id]] || "original" } : {}),
         edition,
         language: $("language").value,
         font_style: $("fontStyle").value,
@@ -1339,6 +1406,7 @@ function renderDataStatus(info) {
   box.dataset.state = info.busy ? "busy" : info.offline_ready ? "ready" : info.stage || "needs_data";
   $("dataText").textContent = text;
   if (!art && info.busy && text) $("notice").textContent = text;
+  if (desktop) $("retryData").textContent = info.error ? "重试下载" : "下载天文数据";
   $("retryData").hidden = info.busy || info.offline_ready;
   if (info.fonts && $("fontPackStatus")) {
     const f = info.fonts;
@@ -1372,7 +1440,7 @@ function renderDataStatus(info) {
     if (finished || fontsBusy) check();
   }
   clearTimeout(dataPollTimer);
-  if (info.busy || fontsBusy) {
+  if (!desktop && (info.busy || fontsBusy)) {
     dataPollTimer = setTimeout(refreshDataStatus, 500);
   }
 }
@@ -1398,6 +1466,11 @@ $("prepareFonts").onclick = async () => {
 async function refreshDataStatus(required = false) {
   const request = ++statusRequest;
   try {
+    if (desktop) {
+      const info = await api("data-status", {});
+      if (request === statusRequest || required) renderDataStatus(info);
+      return;
+    }
     const res = await studioFetch("/studio/api/data-status", { cache: "no-store" });
     if (!res.ok) throw Error("无法查询资源状态，请重试。");
     const info = await res.json();
@@ -1415,6 +1488,10 @@ $("retryData").onclick = async () => {
   try {
     const info = await api("prepare-data", {});
     renderDataStatus(info);
+    if (desktop && info.offline_ready) {
+      scenes.clear();
+      load(id);
+    }
   } catch (e) {
     $("dataText").textContent = e.message;
     $("retryData").hidden = false;
@@ -1422,11 +1499,14 @@ $("retryData").onclick = async () => {
 };
 refreshDataStatus();
 
-restore(sample, true);
 if (hostBridge) {
   window.studioAction = (action) => {
     if (action === "pending" && hostBridge.busy) hostBridge.pending = true;
     else return hostBridge.dispatch(action);
   };
-  window.studioAction("pending");
+  window.studioAction("pending").then(() => {
+    if (!serial) restore(sample, true);
+  });
+} else {
+  restore(sample, true);
 }

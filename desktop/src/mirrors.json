@@ -1,0 +1,43 @@
+{
+  "de440s": [
+    "https://naif.jpl.nasa.gov/pub/naif/generic_kernels/spk/planets/de440s.bsp",
+    "https://ssd.jpl.nasa.gov/ftp/eph/planets/bsp/de440s.bsp"
+  ],
+  "hipparcos": [
+    "http://vizier.china-vo.org/ftp/cats/I/239/hip_main.dat",
+    "https://vizier.cfa.harvard.edu/ftp/cats/I/239/hip_main.dat"
+  ],
+  "stellarium": [
+    "https://cdn.jsdmirror.com/gh/Stellarium/stellarium-skycultures@014fbb5e59233d133c22f9811af96b67d05a95c9/western/index.json",
+    "https://cdn.jsdelivr.net/gh/Stellarium/stellarium-skycultures@014fbb5e59233d133c22f9811af96b67d05a95c9/western/index.json",
+    "https://raw.githubusercontent.com/Stellarium/stellarium-skycultures/014fbb5e59233d133c22f9811af96b67d05a95c9/western/index.json"
+  ],
+  "fandol": [
+    "https://ftp.tu-chemnitz.de/pub/tug/historic/systems/texlive/2025/tlnet-final/archive/fandol.tar.xz",
+    "https://ftp.math.utah.edu/pub/tex/historic/systems/texlive/2025/tlnet-final/archive/fandol.tar.xz"
+  ],
+  "lxgw_neo_zhisong": [
+    "https://gh-proxy.com/https://github.com/lxgw/LxgwNeoZhiSong/releases/download/v1.071/LXGWNeoZhiSong.ttf",
+    "https://github.com/lxgw/LxgwNeoZhiSong/releases/download/v1.071/LXGWNeoZhiSong.ttf"
+  ],
+  "source_han_serif_heavy": [
+    "https://cdn.jsdmirror.com/gh/adobe-fonts/source-han-serif@release/SubsetOTF/CN/SourceHanSerifCN-Heavy.otf",
+    "https://raw.githubusercontent.com/adobe-fonts/source-han-serif/release/SubsetOTF/CN/SourceHanSerifCN-Heavy.otf",
+    "https://cdn.jsdelivr.net/gh/adobe-fonts/source-han-serif@release/SubsetOTF/CN/SourceHanSerifCN-Heavy.otf"
+  ],
+  "source_han_sans_medium": [
+    "https://cdn.jsdmirror.com/gh/adobe-fonts/source-han-sans@release/SubsetOTF/CN/SourceHanSansCN-Medium.otf",
+    "https://raw.githubusercontent.com/adobe-fonts/source-han-sans/release/SubsetOTF/CN/SourceHanSansCN-Medium.otf",
+    "https://cdn.jsdelivr.net/gh/adobe-fonts/source-han-sans@release/SubsetOTF/CN/SourceHanSansCN-Medium.otf"
+  ],
+  "source_han_sans_regular": [
+    "https://cdn.jsdmirror.com/gh/adobe-fonts/source-han-sans@release/SubsetOTF/CN/SourceHanSansCN-Regular.otf",
+    "https://raw.githubusercontent.com/adobe-fonts/source-han-sans/release/SubsetOTF/CN/SourceHanSansCN-Regular.otf",
+    "https://cdn.jsdelivr.net/gh/adobe-fonts/source-han-sans@release/SubsetOTF/CN/SourceHanSansCN-Regular.otf"
+  ],
+  "lxgw_wenkai_lite": [
+    "https://gh-proxy.com/https://github.com/lxgw/LxgwWenKai-Lite/releases/download/v1.530/LXGWWenKaiLite-Regular.ttf",
+    "https://cdn.jsdelivr.net/gh/lxgw/LxgwWenKai-Lite@v1.530/fonts/TTF/LXGWWenKaiLite-Regular.ttf",
+    "https://github.com/lxgw/LxgwWenKai-Lite/releases/download/v1.530/LXGWWenKaiLite-Regular.ttf"
+  ]
+}

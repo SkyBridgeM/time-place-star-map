@@ -76,6 +76,18 @@ func overview(_ pages:[CGImage],_ labels:[String],_ path:String) {
     }
     save(ctx.makeImage()!,path)
 }
+if CommandLine.arguments.dropFirst().first == "--pdf" {
+    for path in CommandLine.arguments.dropFirst(2) {
+        let url = URL(fileURLWithPath: path)
+        let doc = CGPDFDocument(url as CFURL)!
+        for n in 1...2 {
+            let page = preview(doc, n)
+            save(page, url.deletingPathExtension().path + "-page\(n).png")
+            print(url.lastPathComponent, n, page.width, page.height)
+        }
+    }
+    exit(0)
+}
 if !CommandLine.arguments.contains("--new") {
     for name in legacy {
         let docs=["python","rust"].map{read($0,name)}

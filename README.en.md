@@ -42,6 +42,10 @@ xattr -cr "/Applications/StarMap Studio.app"
 
 **Windows** users can still use the [setup and launch scripts](#start) or the [Python CLI](#skill). A Windows installer is planned for a later release.
 
+### Local macOS 2.0.0 build
+
+On this branch, the Apple Silicon desktop app links the Rust engine directly and supports eight editions. For an empty cache, run `cargo run --release --locked` in `desktop/` and download the astronomy data and Chinese fonts from the app. From the repository root, run `scripts/build_macos_v2.sh` with Xcode command line tools, Rust stable, Clippy, rustfmt and Tauri CLI 2. The build and app have no Python dependency. See the [desktop verification report](docs/V20_M2_DESKTOP_REPORT.md) for the separate QA harness.
+
 ## One sky, four editions
 
 ![Four sample prints of the same sky over Shanghai](docs/images/shanghai-designs.png)
@@ -95,7 +99,7 @@ Under 文字与星空 choose classic, Chinese, English or bilingual labels and n
 
 **Chinese typography** uses bold Song for Museum, heavy Song with sans-serif captions for Editorial, Kai with light Song for Celestial and a sans-serif hierarchy for Archive. Latin runs retain the edition’s typeface. Local fallbacks include Songti, Kaiti, PingFang, Microsoft YaHei, Source Han and Noto CJK. Install a suitable font and restart if a glyph is missing. Studio bundles seven Latin fonts, offers four presets and can download seven verified Chinese fonts. Layouts refresh when the font set changes. Saved projects do not embed fonts and may reflow on another computer. Keep exported files to preserve outlines and check the font license for your intended use.
 
-**Caching and compatibility**. Studio holds up to four scenes for the current observation. The process keeps up to eight projections keyed by UTC instant, coordinates, time zone, fold and data file metadata. Layouts still need to draw their own backgrounds. Reopen the project after replacing local data. Restarting the service clears memory caches. The project schema remains 1.4 and supports 1.4.0–1.9.0 files.
+**Caching and compatibility**. The desktop app holds eight scenes for the current observation. The legacy browser version holds four scenes. Its server keeps up to eight projections keyed by UTC instant, coordinates, time zone, fold and data file metadata. Layouts still need to draw their own backgrounds. Reopen the project after replacing local data. Restarting the service clears memory caches. The project schema remains 1.4 and supports 1.4.0–1.9.0 files.
 
 ### Sky notes
 
@@ -153,7 +157,7 @@ Studio and file exports check SHA-256 for DE440s, Hipparcos and Stellarium befor
 
 The renderer uses Skyfield, JPL ephemerides and the Hipparcos catalogue to calculate star positions. Daytime maps still show stars above the geometric horizon. The calculation excludes the effects of daylight, weather, terrain and light pollution on visibility. Constellation engravings and the Milky Way texture are decorative.
 
-Astronomy data is cached locally. Place searches stay local unless you explicitly choose online lookup in Studio, pass `--online` for a plain CLI configuration without coordinates, or use Python search `mode="online"` or export `online=True`. These options send the query to Nominatim. Legacy `auto` now stays local. Saved projects require confirmed coordinates. The studio listens on `127.0.0.1` by default. Keep it off the public internet.
+Astronomy data is cached locally. Place searches stay local unless you explicitly choose online lookup in Studio, pass `--online` for a plain CLI configuration without coordinates, or use Python search `mode="online"` or export `online=True`. These options send the query to Nominatim. Legacy `auto` now stays local. Saved projects require confirmed coordinates. Desktop 2.0 uses in-process IPC. The legacy browser server listens on `127.0.0.1` by default. Keep it off the public internet.
 
 </details>
 

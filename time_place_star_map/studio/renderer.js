@@ -4,16 +4,16 @@ if (sessionToken) {
   sessionStorage.setItem("studioToken", sessionToken);
   history.replaceState(null, "", location.pathname + location.search);
 }
-const desktopToken = window.__TAURI_INTERNALS__?.invoke("session_token");
+const desktop = window.__TAURI__?.core;
 async function studioFetch(path, options = {}) {
-  const token = desktopToken ? await desktopToken : sessionStorage.getItem("studioToken");
+  const token = sessionStorage.getItem("studioToken");
   const headers = new Headers(options.headers);
   if (token) headers.set("Authorization", "Bearer " + token);
   return fetch(path, { ...options, headers, redirect: "error" });
 }
 const rgb = (h) => [0, 2, 4].map((i) => parseInt(h.slice(i, i + 2), 16));
 function editionPalette(id, n) {
-  return n ? (id >= 2 ? dark : palettes)[n - 1] : originals[id];
+  return n ? (paletteMode[id] === "dark" ? dark : palettes)[n - 1] : originals[id];
 }
 
 function printGeometry(w, h, b) {
@@ -23,7 +23,8 @@ function printGeometry(w, h, b) {
 async function decodeImage(src) {
   let im = new Image();
   let url;
-  if (src.startsWith("/studio/texture/")) {
+  if (src instanceof Blob) url = URL.createObjectURL(src);
+  else if (src.startsWith("/studio/texture/")) {
     const response = await studioFetch(src);
     if (!response.ok) throw Error("纹理加载失败。");
     url = URL.createObjectURL(await response.blob());
@@ -69,6 +70,8 @@ function artworkRenderer(id, inks, art, layout) {
     return "#" + inks[id][n];
   }
   function color(t, c) {
+    // Rust already resolved slot aliases and layout-specific exceptions.
+    if (desktop) return c[0];
     let r = roles[id][c[0]];
     if (id === 1 && r === 1 && !t[3]) r = 3;
     if (id === 0 && r === 1 && t.low > 430 && inks[id][3] !== originals[id][3])
@@ -148,7 +151,7 @@ function artworkRenderer(id, inks, art, layout) {
       let [_, d, fill, edge, lw] = t;
       let dy = 0;
       if (
-        y > 0 &&
+        !desktop && id < 4 && y > 0 &&
         ((!edge && fill && t[5] === 20) || (edge && t[5] === 8 && +t.low > 450))
       ) {
         let n = +t.low;

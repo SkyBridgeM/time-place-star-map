@@ -64,12 +64,14 @@ def test_application_version():
         == __version__
     )
     desktop = root / "desktop"
-    assert tomllib.loads((desktop / "Cargo.toml").read_text())["package"]["version"] == __version__
-    assert json.loads((desktop / "tauri.conf.json").read_text())["version"] == __version__
+    core = root / "rust/starmap-core/Cargo.toml"
+    version = tomllib.loads(core.read_text())["package"]["version"]
+    assert tomllib.loads((desktop / "Cargo.toml").read_text())["package"]["version"] == version
+    assert json.loads((desktop / "tauri.conf.json").read_text())["version"] == version == "2.0.0"
     studio = root / "time_place_star_map/studio"
     assert f"<small>{__version__}</small>" in (studio / "index.html").read_text(encoding="utf-8")
     script = (studio / "studio.js").read_text(encoding="utf-8")
-    assert f'version: "{__version__}"' in script
+    assert f'version: desktop ? "{version}" : "{__version__}"' in script
     assert 'schema_version: "1.4"' in script
 
 

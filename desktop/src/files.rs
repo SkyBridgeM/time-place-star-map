@@ -1,9 +1,9 @@
-use super::{client, Studio};
+use super::Studio;
 use rfd::FileDialog;
-use serde_json::{json, Value};
+use serde_json::Value;
 use std::{
     fs,
-    io::{self, Write},
+    io::{Read, Write},
     path::{Path, PathBuf},
 };
 use tauri::Manager;
@@ -71,7 +71,13 @@ fn perform(
             if !project(&path) || fs::metadata(&path)?.len() > 1_000_000 {
                 return Err("项目文件无效或过大".into());
             }
-            let data = fs::read_to_string(&path)?;
+            let mut data = String::new();
+            fs::File::open(&path)?
+                .take(1_000_001)
+                .read_to_string(&mut data)?;
+            if data.len() > 1_000_000 {
+                return Err("项目文件过大".into());
+            }
             state.docs.lock().unwrap().candidate = Some(path);
             return Ok(Value::String(data));
         }
@@ -95,7 +101,20 @@ fn perform(
             } else {
                 #[cfg(feature = "acceptance")]
                 if let Some(dir) = bench {
-                    Some(dir.join(format!("Saved.{ext}")))
+                    let stem = if action == "export" {
+                        let st = &args["project"]["config"]["studio"];
+                        let edition = st["edition"]
+                            .as_str()
+                            .filter(|e| starmap_core::EDITIONS.contains(e))
+                            .ok_or("版式")?;
+                        format!(
+                            "{edition}{}",
+                            if st["palette"] == "pine" { "-pine" } else { "" }
+                        )
+                    } else {
+                        "Saved".to_owned()
+                    };
+                    Some(dir.join(format!("{stem}.{ext}")))
                 } else {
                     choose_save_path(ext, &args)?
                 }
@@ -116,27 +135,15 @@ fn perform(
                 if bench.is_some() {
                     println!("BEGIN {ext}");
                 }
-                let origin = state.origin.get().ok_or("引擎未就绪")?;
-                let mut response = client(300)
-                    .post(format!("{origin}/studio/api/export"))
-                    .header("Authorization", format!("Bearer {}", state.token))
-                    .send_json(json!({"format":ext,"project":args["project"]}))?;
-                if response.status() != 200 {
-                    return Err("导出失败".into());
-                }
-                let length = response
-                    .headers()
-                    .get("Content-Length")
-                    .ok_or("缺少文件长度")?
-                    .to_str()?
-                    .parse::<u64>()?;
-                if io::copy(&mut response.body_mut().as_reader(), tmp.as_file_mut())? != length
-                    || length == 0
-                {
-                    return Err("导出文件不完整".into());
-                }
+                let project = starmap_core::Project::parse(&serde_json::to_vec(&args["project"])?)?;
+                let bytes = state.engine.lock().unwrap().export(&project, ext)?;
+                tmp.write_all(&bytes)?;
             } else {
-                tmp.write_all(args["data"].as_str().ok_or("项目为空")?.as_bytes())?;
+                let data = args["data"].as_str().ok_or("项目为空")?;
+                if data.len() > 1_000_000 {
+                    return Err("项目文件过大".into());
+                }
+                tmp.write_all(data.as_bytes())?;
             }
             tmp.as_file().sync_all()?;
             tmp.persist(&path)?;
@@ -148,6 +155,38 @@ fn perform(
                 println!("END {action} {ext}");
             }
         }
+        #[cfg(feature = "acceptance")]
+        "wait" if bench.is_some() => {
+            // Occluded WebKit windows coalesce JS timers into one-second ticks.
+            let ms = args["ms"].as_u64().ok_or("ms")?.min(4000);
+            std::thread::sleep(std::time::Duration::from_millis(ms));
+        }
+        #[cfg(feature = "acceptance")]
+        "shot" if bench.is_some() => {
+            let path = bench.as_ref().unwrap().join("Studio.tiff");
+            window.with_webview(move |view| {
+                use objc2_app_kit::NSImage;
+                use objc2_foundation::NSError;
+                use objc2_web_kit::WKWebView;
+                // Tauri provides this WKWebView on the main thread. WebKit owns
+                // the completion arguments for the duration of the block.
+                let callback = block2::RcBlock::new(move |img: *mut NSImage, _: *mut NSError| {
+                    if let Some(image) = unsafe { img.as_ref() } {
+                        if let Some(tiff) = image.TIFFRepresentation() {
+                            fs::write(&path, tiff.to_vec()).unwrap();
+                        }
+                    }
+                });
+                unsafe {
+                    let web = &*view.inner().cast::<WKWebView>();
+                    web.takeSnapshotWithConfiguration_completionHandler(None, &callback);
+                }
+            })?;
+        }
+        #[cfg(feature = "acceptance")]
+        "row" if bench.is_some() => println!("ROW {}", args["index"]),
+        #[cfg(feature = "acceptance")]
+        "matrix" if bench.is_some() => println!("MATRIX"),
         #[cfg(feature = "acceptance")]
         "preview" if bench.is_some() => println!("PREVIEW"),
         #[cfg(feature = "acceptance")]
@@ -164,7 +203,7 @@ fn perform(
         }
         #[cfg(feature = "acceptance")]
         "fail" if bench.is_some() => {
-            println!("FAILED");
+            println!("FAILED {args}");
         }
         _ => return Err("未知操作".into()),
     }

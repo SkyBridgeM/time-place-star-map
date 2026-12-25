@@ -1,4 +1,4 @@
 [[permission]]
 identifier = "studio"
 description = "Access the running Studio session and native document dialogs"
-commands.allow = ["session_token", "document_io"]
+commands.allow = ["studio_api", "preview", "prepare", "document_io"]

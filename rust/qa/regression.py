@@ -46,8 +46,8 @@ def jpeg(raw):
         im.verify()
 
 
-def check(name):
-    root = ET.parse(OUT / f"{name}.svg").getroot()
+def inspect_files(directory, name):
+    root = ET.parse(directory / f"{name}.svg").getroot()
     assert [root.get(k) for k in ["width", "height", "viewBox"]] == ["426mm", "600mm", "0 0 426 600"]
     assert not root.findall(".//{*}text") and root.findall(".//{*}path")
     images = root.findall(".//{*}image")
@@ -57,10 +57,10 @@ def check(name):
     if milky_way:
         stream = base64.b64decode(images[0].get("href").split(",", 1)[1], validate=True)
         jpeg(stream)
-    with Image.open(OUT / f"{name}.png") as im:
+    with Image.open(directory / f"{name}.png") as im:
         assert im.size == (2828, 4000) and im.format == "PNG"
         im.verify()
-    doc = PdfReader(OUT / f"{name}.pdf", strict=True)
+    doc = PdfReader(directory / f"{name}.pdf", strict=True)
     assert len(doc.pages) == 2 and doc.trailer["/Root"]["/ViewerPreferences"]["/PrintScaling"] == "/None"
     err = 0.
     for i, page in enumerate(doc.pages):
@@ -80,8 +80,13 @@ def check(name):
             else:
                 assert obj["/SMask"]["/ColorSpace"] == "/DeviceGray"
     circles = root.findall(".//{*}circle")
-    result = dict(name=name, images=len(images), circles=len(circles), mm_error=err)
+    return dict(name=name, images=len(images), circles=len(circles), mm_error=err)
+
+
+def check(name):
+    result = inspect_files(OUT, name)
     if name in LEGACY:
+        circles = ET.parse(OUT / f"{name}.svg").getroot().findall(".//{*}circle")
         baseline = ET.parse(ROOT / "python" / f"{name}.svg").getroot()
         ref = baseline.findall(".//{*}circle")
         assert len(circles) == len(ref), (len(circles), len(ref))

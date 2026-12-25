@@ -115,7 +115,7 @@ impl Engine {
 }
 mod cache;
 mod cities;
-pub use cache::DataCache;
+pub use cache::{CacheSpec, DataCache, SPECS};
 pub use cities::search;
 mod random;
 mod render;

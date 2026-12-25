@@ -27,7 +27,7 @@ pub fn message(raw: &str) -> Result<String> {
         normalized.trim().to_owned()
     })
 }
-fn balanced(f: &mut Fonts, text: &str, s: Style, count: usize) -> Result<Vec<String>> {
+fn balanced_lines(f: &mut Fonts, text: &str, s: Style, count: usize) -> Result<Vec<String>> {
     let chars: Vec<_> = text.chars().collect();
     let mut pos = vec![0.];
     for &ch in &chars {
@@ -42,6 +42,9 @@ fn balanced(f: &mut Fonts, text: &str, s: Style, count: usize) -> Result<Vec<Str
             let penalty = if "。，、；：！？）】”.,!?;:".contains(right) || "（【“".contains(left)
             {
                 1.
+            } else if "，、；。！？".contains(left) {
+                // Prefer a natural pause up to about one ideograph from centre.
+                -0.13
             } else if left.is_ascii_alphanumeric() && right.is_ascii_alphanumeric() {
                 0.2
             } else {
@@ -116,7 +119,7 @@ impl Label<'_> {
             } else if count == 1 {
                 vec![self.text.to_string()]
             } else {
-                balanced(f, self.text, self.style, count)?
+                balanced_lines(f, self.text, self.style, count)?
             };
             ensure!(lines.len() <= 3, "最多 3 行");
             if !manual && lines.iter().any(|l| l.trim().is_empty()) {
@@ -486,6 +489,24 @@ mod tests {
         assert!(message("1\n2\n3\n4").is_err());
         assert!(message(&("星".repeat(159) + "\r\n")).is_ok());
         assert!(message(&("星".repeat(160) + "\n")).is_err());
+        Ok(())
+    }
+    #[test]
+    fn prefer_chinese_pause_near_midpoint() -> Result<()> {
+        let mut fonts = Fonts::new()?;
+        let style = Style::preset(4, 2, "default")?;
+        for mark in "，、；。！？".chars() {
+            let first = format!("愿你每次抬头{mark}");
+            let second = "都能找到回家的星光。";
+            assert_eq!(
+                balanced_lines(&mut fonts, &format!("{first}{second}"), style, 2)?,
+                [first, second.to_owned()]
+            );
+        }
+        assert_ne!(
+            balanced_lines(&mut fonts, "愿，所有星星都能照亮你的归途。", style, 2)?[0],
+            "愿，"
+        );
         Ok(())
     }
     #[test]

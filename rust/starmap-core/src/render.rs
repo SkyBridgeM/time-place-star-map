@@ -558,12 +558,26 @@ impl StudioEngine {
         )
     }
     pub fn render(&mut self, input: &Value) -> Result<Value> {
+        use base64::{Engine as _, engine::general_purpose::STANDARD};
+        self.render_with_images(input, |mime, data| {
+            json!(format!("data:{mime};base64,{}", STANDARD.encode(data)))
+        })
+    }
+
+    /// Keep image bytes out of JSON for hosts with binary transports.
+    pub fn render_with_images(
+        &mut self,
+        input: &Value,
+        mut image: impl FnMut(&str, &[u8]) -> Value,
+    ) -> Result<Value> {
         let cfg = input.get("config").unwrap_or(input);
         let r = Request::new(input)?;
-        let edition = cfg.get("studio").unwrap_or(cfg)["edition"]
-            .as_str()
-            .context("版式")?;
-        let (_, mut d) = settings(&json!({"studio":{"edition":edition}}))?;
+        let studio = cfg.get("studio").unwrap_or(cfg);
+        let mut design = json!({"studio":studio});
+        if let Some(print) = cfg.get("print") {
+            design["print"] = print.clone();
+        }
+        let (_, mut d) = settings(&design)?;
         d.preview = true;
         if r.ambiguous {
             return Ok(json!({"offsets":r.offsets()}));
@@ -580,7 +594,7 @@ impl StudioEngine {
         let items = art
             .page
             .into_iter()
-            .map(scene_item)
+            .map(|item| scene_item(item, &mut image))
             .collect::<Result<Vec<_>>>()?;
         Ok(
             json!({"items":items,"reading":reading,"word_count":art.words,"plates":art.plates,
@@ -620,8 +634,7 @@ impl StudioEngine {
         }
     }
 }
-fn scene_item(item: Item) -> Result<Value> {
-    use base64::{Engine as _, engine::general_purpose::STANDARD};
+fn scene_item(item: Item, image: &mut impl FnMut(&str, &[u8]) -> Value) -> Result<Value> {
     let paint = |Ink([r, g, b], a)| json!([format!("#{r:02x}{g:02x}{b:02x}"), a]);
     Ok(match item {
         Item::Dot(x, y, r, c) => json!(["dot", x, y, r, paint(c)]),
@@ -635,12 +648,9 @@ fn scene_item(item: Item) -> Result<Value> {
         ]),
         Item::Image([x, y, w, h], im) => {
             let uri = if im.alpha.is_some() {
-                format!("data:image/png;base64,{}", STANDARD.encode(im.mask()?))
+                image("image/png", &im.mask()?)
             } else {
-                format!(
-                    "data:image/jpeg;base64,{}",
-                    STANDARD.encode(im.jpeg()?.as_slice())
-                )
+                image("image/jpeg", &im.jpeg()?)
             };
             json!(["img", x, y, w, h, uri])
         }

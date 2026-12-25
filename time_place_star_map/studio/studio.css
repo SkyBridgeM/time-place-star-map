@@ -938,3 +938,22 @@ input[type="checkbox"] {
   #compare, #framed, #zoom { padding: 5px; white-space: nowrap; }
   #name { font-size: 14px; }
 }
+
+#editions.eight {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 6px;
+}
+.eight .tile {
+  flex-direction: column;
+  gap: 4px;
+  padding: 8px 2px;
+  font: 13px Georgia, serif;
+}
+.eight .tile span {
+  font: 11px -apple-system, "PingFang SC", sans-serif;
+}
+.eight .tile i { width: 10px; height: 10px; }
+body:has(.eight) #gallery canvas { max-height: 31svh; }
+@media (max-width: 350px) {
+  #editions.eight { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}

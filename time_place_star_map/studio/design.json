@@ -1,4 +1,5 @@
 {
+  "paletteMode": ["light", "light", "dark", "dark"],
   "editions": ["Museum", "Editorial", "Celestial", "Archive"],
   "originals": [
     ["f6efdc", "183a30", "fff2ca", "162e24", "907243", "ffe6ac"],
