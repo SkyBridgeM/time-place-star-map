@@ -375,6 +375,17 @@ nav button {
 #project {
   border: 1px solid #bcc6bd;
 }
+#uiLang {
+  border: 1px solid #262b2628;
+  padding: 6px 9px;
+  font-size: 12px;
+  letter-spacing: 0.04em;
+  color: #4b5149;
+}
+html[lang="en"] h1 {
+  font-size: 21px;
+  letter-spacing: 0.04em;
+}
 main {
   grid-template-columns: minmax(0, 1fr) 384px;
 }
@@ -386,7 +397,7 @@ aside {
 }
 .tabs {
   display: flex;
-  gap: 22px;
+  gap: 18px;
   padding: 0 24px;
   border-bottom: 1px solid #1c261c20;
 }
@@ -395,6 +406,7 @@ aside {
   color: #636761;
   border-bottom: 2px solid transparent;
   border-radius: 0;
+  white-space: nowrap;
 }
 .tabs button[aria-pressed="true"] {
   border-color: #163d32;

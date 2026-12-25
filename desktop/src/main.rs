@@ -2,12 +2,79 @@ mod files;
 mod online;
 use serde_json::Value;
 use starmap_core::{Project, StudioEngine};
-use std::{path::PathBuf, sync::Mutex};
+use std::{fs, path::PathBuf, sync::Mutex};
 use tauri::{
     ipc::{CapabilityBuilder, Response},
-    menu::{MenuBuilder, MenuItemBuilder, SubmenuBuilder},
-    AppHandle, Manager, RunEvent, WebviewUrl, WebviewWindowBuilder,
+    menu::{Menu, MenuBuilder, MenuItemBuilder, SubmenuBuilder},
+    AppHandle, Manager, RunEvent, WebviewUrl, WebviewWindowBuilder, Wry,
 };
+
+fn ui_lang_path() -> PathBuf {
+    starmap_core::default_cache().join("ui_lang")
+}
+
+fn read_saved_ui_lang() -> Option<&'static str> {
+    let raw = fs::read_to_string(ui_lang_path()).ok()?;
+    match raw.trim() {
+        "en" => Some("en"),
+        "zh" => Some("zh"),
+        _ => None,
+    }
+}
+
+fn normalize_ui_lang(lang: &str) -> &'static str {
+    if lang.eq_ignore_ascii_case("en") {
+        "en"
+    } else {
+        "zh"
+    }
+}
+
+fn build_menu(app: &AppHandle, lang: &str) -> tauri::Result<Menu<Wry>> {
+    let en = lang == "en";
+    let app_menu = SubmenuBuilder::new(app, "StarMap")
+        .quit_with_text(if en {
+            "Quit StarMap Studio"
+        } else {
+            "退出时地星图"
+        })
+        .build()?;
+    let mut menu = SubmenuBuilder::new(app, if en { "File" } else { "文件" });
+    let items = if en {
+        [
+            ("fresh", "New", "CmdOrCtrl+N"),
+            ("open", "Open…", "CmdOrCtrl+O"),
+            ("save", "Save", "CmdOrCtrl+S"),
+            ("saveAs", "Save As…", "CmdOrCtrl+Shift+S"),
+        ]
+    } else {
+        [
+            ("fresh", "新建", "CmdOrCtrl+N"),
+            ("open", "打开…", "CmdOrCtrl+O"),
+            ("save", "保存", "CmdOrCtrl+S"),
+            ("saveAs", "另存为…", "CmdOrCtrl+Shift+S"),
+        ]
+    };
+    for (id, label, key) in items {
+        menu = menu.item(
+            &MenuItemBuilder::with_id(id, label)
+                .accelerator(key)
+                .build(app)?,
+        );
+    }
+    let edit = SubmenuBuilder::new(app, if en { "Edit" } else { "编辑" })
+        .undo()
+        .redo()
+        .separator()
+        .cut()
+        .copy()
+        .paste()
+        .select_all()
+        .build()?;
+    MenuBuilder::new(app)
+        .items(&[&app_menu, &menu.build()?, &edit])
+        .build()
+}
 
 #[derive(Default)]
 struct Studio {
@@ -29,6 +96,29 @@ async fn worker<T: Send + 'static>(
 
 #[tauri::command]
 async fn studio_api(app: AppHandle, operation: String, payload: Value) -> Result<Value, String> {
+    if operation == "get-ui-lang" {
+        return Ok(read_saved_ui_lang().map(Value::from).unwrap_or(Value::Null));
+    }
+    if operation == "set-ui-lang" {
+        let lang = normalize_ui_lang(payload["lang"].as_str().unwrap_or("zh"));
+        if payload["persist"].as_bool() != Some(false) {
+            let path = ui_lang_path();
+            if let Some(parent) = path.parent() {
+                let _ = fs::create_dir_all(parent);
+            }
+            let _ = fs::write(path, lang);
+        }
+        let menu = build_menu(&app, lang).map_err(|e| e.to_string())?;
+        app.set_menu(menu).map_err(|e| e.to_string())?;
+        if let Some(window) = app.get_webview_window("main") {
+            let _ = window.set_title(if lang == "en" {
+                "StarMap Studio"
+            } else {
+                "时地星图"
+            });
+        }
+        return Ok(Value::from(lang));
+    }
     worker(move || {
         let state = app.state::<Studio>();
         match operation.as_str() {
@@ -106,49 +196,25 @@ fn main() {
             online::prepare,
             files::document_io
         ]);
-    let builder = builder.menu(|app| {
-        let app_menu = SubmenuBuilder::new(app, "StarMap")
-            .quit_with_text("退出时地星图")
-            .build()?;
-        let mut menu = SubmenuBuilder::new(app, "文件");
-        for (id, label, key) in [
-            ("fresh", "新建", "CmdOrCtrl+N"),
-            ("open", "打开…", "CmdOrCtrl+O"),
-            ("save", "保存", "CmdOrCtrl+S"),
-            ("saveAs", "另存为…", "CmdOrCtrl+Shift+S"),
-        ] {
-            menu = menu.item(
-                &MenuItemBuilder::with_id(id, label)
-                    .accelerator(key)
-                    .build(app)?,
-            );
-        }
-        let edit = SubmenuBuilder::new(app, "编辑")
-            .undo()
-            .redo()
-            .separator()
-            .cut()
-            .copy()
-            .paste()
-            .select_all()
-            .build()?;
-        MenuBuilder::new(app)
-            .items(&[&app_menu, &menu.build()?, &edit])
-            .build()
-    });
+    let initial_lang = read_saved_ui_lang().unwrap_or("zh");
+    let builder = builder.menu(move |app| build_menu(app, initial_lang));
     let builder = builder.on_menu_event(|app, event| {
         if let action @ ("fresh" | "open" | "save" | "saveAs") = event.id().as_ref() {
             dispatch(app, action)
         }
     });
-    let builder = builder.setup(|app| {
+    let builder = builder.setup(move |app| {
         app.add_capability(
             CapabilityBuilder::new("studio-local")
                 .window("main")
                 .permission("studio"),
         )?;
         let builder = WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))
-            .title("时地星图")
+            .title(if initial_lang == "en" {
+                "StarMap Studio"
+            } else {
+                "时地星图"
+            })
             .inner_size(1280., 840.)
             .incognito(true)
             // Let a pending file operation complete even when the window is covered.

@@ -13,12 +13,14 @@
           fill="currentColor"
           d="M24 0L25.2 20.8 40 8 27.2 22.8 48 24 27.2 25.2 40 40 25.2 27.2 24 48 22.8 27.2 8 40 20.8 25.2 0 24 20.8 22.8 8 8 22.8 20.8Z"
         /></svg
-      >时地星图<small>1.9.0</small>
+      ><span id="brandName" data-i18n="brand">时地星图</span><small>1.9.0</small>
     </h1>
     <time id="meta"></time>
     <nav>
-      <button id="fresh">新建</button><button id="open">打开</button
-      ><button id="project">保存项目</button>
+      <button id="uiLang" type="button" title="Switch language / 切换语言">EN</button
+      ><button id="fresh" data-i18n="navNew">新建</button
+      ><button id="open" data-i18n="navOpen">打开</button
+      ><button id="project" data-i18n="navSave">保存项目</button>
     </nav>
     <input type="file" id="file" accept=".starmap,.yaml,.yml,.json" hidden />
   </header>
@@ -26,54 +28,56 @@
     <div class="row">
       <h2 id="compareTitle">四版对比</h2>
       <small id="compareMeta"></small>
-      <button id="closeCompare">关闭 ×</button>
+      <button id="closeCompare" data-i18n="closeCompare">关闭 ×</button>
     </div>
     <div id="gallery"></div>
-    <small>点选一款继续编辑，保留各版配色和当前印刷设置。</small>
+    <small data-i18n="compareTip">点选一款继续编辑，保留各版配色和当前印刷设置。</small>
   </dialog>
   <main>
     <article>
       <div id="stage">
         <div id="notice" role="status"></div>
-        <div id="mount"><div id="matBoard"><canvas aria-label="印刷成品预览"></canvas></div></div>
+        <div id="mount"><div id="matBoard"><canvas aria-label="印刷成品预览" data-i18n-aria="canvasAria"></canvas></div></div>
         <span id="frameInfo" hidden></span>
       </div>
       <footer>
-        <span id="name"></span><span id="status">载入中…</span
-        ><button id="framed" aria-pressed="false">装框</button><button id="compare" disabled>四版对比</button><button id="zoom">放大</button>
+        <span id="name"></span><span id="status" data-i18n="loading">载入中…</span
+        ><button id="framed" aria-pressed="false" data-i18n="frameBtn">装框</button><button id="compare" disabled>四版对比</button><button id="zoom" data-i18n="zoomBtn">放大</button>
       </footer>
     </article>
     <aside>
       <div class="tabs">
-        <button data-tab="design" aria-pressed="true">设计</button
-        ><button data-tab="moment">时间与地点</button
-        ><button data-tab="words">文字与星空</button>
-        <button data-tab="reading">解读</button>
+        <button data-tab="design" aria-pressed="true" data-i18n="tabDesign">设计</button
+        ><button data-tab="moment" data-i18n="tabMoment">时间与地点</button
+        ><button data-tab="words" data-i18n="tabWords">文字与星空</button>
+        <button data-tab="reading" data-i18n="tabReading">解读</button>
       </div>
       <div class="panels">
         <div id="reading" hidden>
           <section>
-            <h2 id="notesTitle">那一天的天空</h2>
-            <label><input id="readingPage" type="checkbox" /> PDF 附第二页解读与图例</label>
+            <h2 id="notesTitle" data-i18n="notesDefaultTitle">那一天的天空</h2>
+            <label><input id="readingPage" type="checkbox" /> <span data-i18n="readingPageLabel">PDF 附第二页解读与图例</span></label>
             <div id="skyNotes"></div>
           </section>
         </div>
         <div id="moment" hidden>
           <section>
             <div class="row">
-              <h2>当地时间</h2>
-              <small>按观测地时区计算</small>
+              <h2 data-i18n="localTime">当地时间</h2>
+              <small data-i18n="localTimeSub">按观测地时区计算</small>
             </div>
             <input type="hidden" id="date" />
             <input type="hidden" id="clock" />
             <div id="picker">
               <div class="grid date">
-                <div role="group" aria-label="日期">
-                  日期
+                <div role="group" aria-label="日期" data-i18n-aria="dateLabel">
+                  <span data-i18n="dateLabel">日期</span>
                   <div class="segments">
                     <input
                       aria-label="年份"
+                      data-i18n-aria="yearAria"
                       placeholder="年"
+                      data-i18n-placeholder="yearPh"
                       maxlength="4"
                       inputmode="numeric"
                       autocomplete="off"
@@ -81,7 +85,9 @@
                     /
                     <input
                       aria-label="月份"
+                      data-i18n-aria="monthAria"
                       placeholder="月"
+                      data-i18n-placeholder="monthPh"
                       maxlength="2"
                       inputmode="numeric"
                       autocomplete="off"
@@ -89,19 +95,23 @@
                     /
                     <input
                       aria-label="日"
+                      data-i18n-aria="dayAria"
                       placeholder="日"
+                      data-i18n-placeholder="dayPh"
                       maxlength="2"
                       inputmode="numeric"
                       autocomplete="off"
                     />
                   </div>
                 </div>
-                <div role="group" aria-label="时间">
-                  时间
+                <div role="group" aria-label="时间" data-i18n-aria="timeLabel">
+                  <span data-i18n="timeLabel">时间</span>
                   <div class="segments">
                     <input
                       aria-label="小时"
+                      data-i18n-aria="hourAria"
                       placeholder="时"
+                      data-i18n-placeholder="hourPh"
                       maxlength="2"
                       inputmode="numeric"
                       autocomplete="off"
@@ -109,7 +119,9 @@
                     :
                     <input
                       aria-label="分钟"
+                      data-i18n-aria="minuteAria"
                       placeholder="分"
+                      data-i18n-placeholder="minutePh"
                       maxlength="2"
                       inputmode="numeric"
                       autocomplete="off"
@@ -117,7 +129,9 @@
                     :
                     <input
                       aria-label="秒"
+                      data-i18n-aria="secondAria"
                       placeholder="秒"
+                      data-i18n-placeholder="secondPh"
                       maxlength="2"
                       inputmode="numeric"
                       autocomplete="off"
@@ -127,131 +141,139 @@
               </div>
               <div id="choices" hidden>
                 <div class="row">
-                  <button id="prevYears" aria-label="前20年">‹ 20 年</button>
+                  <button id="prevYears" aria-label="前20年" data-i18n="prevYears" data-i18n-aria="prevYearsAria">‹ 20 年</button>
                   <strong id="pickerTitle" aria-live="polite"></strong>
-                  <button id="nextYears" aria-label="后20年">20 年 ›</button>
-                  <button id="collapse">收起</button>
+                  <button id="nextYears" aria-label="后20年" data-i18n="nextYears" data-i18n-aria="nextYearsAria">20 年 ›</button>
+                  <button id="collapse" data-i18n="collapseBtn">收起</button>
                 </div>
                 <div id="numbers"></div>
               </div>
               <small id="momentError" role="status"></small>
             </div>
             <label
-              >时间精度<select id="precision">
-                <option value="exact">准确时间</option>
-                <option value="approximate">大约时间</option>
+              ><span data-i18n="precisionLabel">时间精度</span><select id="precision">
+                <option value="exact" data-i18n="precisionExact">准确时间</option>
+                <option value="approximate" data-i18n="precisionApprox">大约时间</option>
               </select></label
             >
             <label id="ambiguous" hidden
-              >重复时刻<select id="fold"></select
+              ><span data-i18n="ambiguousLabel">重复时刻</span><select id="fold"></select
             ></label>
           </section>
           <section>
-            <h2>观测地点</h2>
+            <h2 data-i18n="locationHeading">观测地点</h2>
             <div class="row">
               <input
                 id="place"
                 placeholder="城市或地址"
+                data-i18n-placeholder="placePh"
                 aria-label="观测地点"
+                data-i18n-aria="locationHeading"
                 maxlength="180"
-              /><button id="search">搜索</button>
+              /><button id="search" data-i18n="searchBtn">搜索</button>
             </div>
             <div id="results" aria-live="polite"></div>
-            <small id="placeHint">优先离线检索内置常用城市（不联网）；未命中时可按需联网查询 OpenStreetMap，或直接填写坐标。</small>
+            <small id="placeHint" data-i18n="placeHint">优先离线检索内置常用城市（不联网）；未命中时可按需联网查询 OpenStreetMap，或直接填写坐标。</small>
             <div class="grid">
               <label
-                >纬度 °<input
+                ><span data-i18n="latLabel">纬度 °</span><input
                   id="lat"
                   type="number"
                   min="-90"
                   max="90"
                   step="any"
                   placeholder="北正南负"
+                  data-i18n-placeholder="latPh"
               /></label>
               <label
-                >经度 °<input
+                ><span data-i18n="lonLabel">经度 °</span><input
                   id="lon"
                   type="number"
                   min="-180"
                   max="180"
                   step="any"
                   placeholder="东正西负"
+                  data-i18n-placeholder="lonPh"
               /></label>
             </div>
             <label
-              >时区<input
+              ><span data-i18n="zoneLabel">时区</span><input
                 id="zone"
                 placeholder="留空按坐标识别，例如 Asia/Shanghai"
+                data-i18n-placeholder="zonePh"
             /></label>
           </section>
         </div>
         <div id="words" hidden>
           <section>
-            <h2>印刷文字</h2>
-            <select id="language" aria-label="印刷语言">
-              <option value="classic">经典 · 原版标注与中文解读</option>
-              <option value="zh">中文</option>
-              <option value="en">English</option>
-              <option value="both">中英双语</option>
+            <h2 data-i18n="printTextHeading">印刷文字</h2>
+            <select id="language" aria-label="印刷语言" data-i18n-aria="printLangAria">
+              <option value="classic" data-i18n="langClassic">经典 · 原版标注与中文解读</option>
+              <option value="zh" data-i18n="langZh">中文</option>
+              <option value="en" data-i18n="langEn">English</option>
+              <option value="both" data-i18n="langBoth">中英双语</option>
             </select>
-            <small>仅切换系统文字与解读。地名、标题和寄语保留原文。</small>
+            <small data-i18n="printLangTip">仅切换系统文字与解读。地名、标题和寄语保留原文。</small>
             <label
-              >字体气质<select id="fontStyle" aria-label="字体气质">
-                <option value="default">版式默认</option>
-                <option value="classic_serif">古籍书刊 · 粗宋配书刊宋</option>
-                <option value="calligraphy">诗意手书 · 毛笔楷配阅读楷</option>
-                <option value="modern_sans">现代极简 · 思源黑配等宽</option>
+              ><span data-i18n="fontStyleLabel">字体气质</span><select id="fontStyle" aria-label="字体气质" data-i18n-aria="fontStyleLabel">
+                <option value="default" data-i18n="fontDefault">版式默认</option>
+                <option value="classic_serif" data-i18n="fontSerif">古籍书刊 · 粗宋配书刊宋</option>
+                <option value="calligraphy" data-i18n="fontCalligraphy">诗意手书 · 毛笔楷配阅读楷</option>
+                <option value="modern_sans" data-i18n="fontSans">现代极简 · 思源黑配等宽</option>
               </select></label
             >
             <div class="row" id="fontPackRow">
-              <small id="fontPackStatus">已内置开源西文字体</small>
-              <button id="prepareFonts" type="button" hidden>下载开源中文字体包</button>
+              <small id="fontPackStatus" data-i18n="fontPackDefault">已内置开源西文字体</small>
+              <button id="prepareFonts" type="button" hidden data-i18n="prepareFontsBtn">下载开源中文字体包</button>
             </div>
             <label
-              >印刷地名<input
+              ><span data-i18n="printPlaceLabel">印刷地名</span><input
                 id="label"
                 placeholder="默认跟随观测地点"
+                data-i18n-placeholder="printPlacePh"
             /></label>
             <label
-              >标题<input
+              ><span data-i18n="headingLabel">标题</span><input
                 id="heading"
                 placeholder="留空使用版式默认标题"
+                data-i18n-placeholder="headingPh"
             /></label>
             <label
-              >寄语<textarea id="message" rows="3" placeholder="可选，最多 160 字"></textarea></label>
-            <small>文字自动预览。寄语默认自动换行，按回车可手动分行，最多 3 行。印刷文字小于 8 pt 时，请缩短文字或放大尺寸。</small>
+              ><span data-i18n="messageLabel">寄语</span><textarea id="message" rows="3" placeholder="可选，最多 160 字" data-i18n-placeholder="messagePh"></textarea></label>
+            <small data-i18n="letteringTip">文字自动预览。寄语默认自动换行，按回车可手动分行，最多 3 行。印刷文字小于 8 pt 时，请缩短文字或放大尺寸。</small>
           </section>
           <section>
-            <h2>星空细节</h2>
-            <label><input type="checkbox" id="expanded" /> 扩充版画 · 13 星座</label>
-            <label><input id="lines" type="checkbox" /> 星座连线</label>
+            <h2 data-i18n="skyDetailsHeading">星空细节</h2>
+            <label><input type="checkbox" id="expanded" /> <span data-i18n="optExpanded">扩充版画 · 13 星座</span></label>
+            <label><input id="lines" type="checkbox" /> <span data-i18n="optLines">星座连线</span></label>
             <label><input id="labels" type="checkbox" /> <span id="labelKind">版画名称</span></label>
             <label
-              ><input id="engravings" type="checkbox" /> 古典星座版画</label
+              ><input id="engravings" type="checkbox" /> <span data-i18n="optEngravings">古典星座版画</span></label
             >
-            <label><input id="moon" type="checkbox" /> 月亮</label>
-            <label><input id="sun" type="checkbox" /> 太阳</label>
+            <label><input id="moon" type="checkbox" /> <span data-i18n="optMoon">月亮</span></label>
+            <label><input id="sun" type="checkbox" /> <span data-i18n="optSun">太阳</span></label>
             <p class="sub" id="facts"></p>
           </section>
         </div>
         <div id="design">
           <section>
             <div class="row">
-              <h2>版式</h2>
+              <h2 data-i18n="editionHeading">版式</h2>
               <small><span id="caption"></span></small>
             </div>
             <div id="editions"></div>
           </section>
           <section>
             <div class="row">
-              <h2>成品尺寸</h2>
-              <small>竖版</small>
+              <h2 data-i18n="sizeHeading">成品尺寸</h2>
+              <small data-i18n="portraitLabel">竖版</small>
             </div>
-            <select id="size" aria-label="成品尺寸"></select>
+            <select id="size" aria-label="成品尺寸" data-i18n-aria="sizeHeading"></select>
             <div id="custom" class="row" hidden>
               <input
                 type="number"
                 aria-label="宽度毫米"
+                data-i18n-aria="widthAria"
                 id="w"
                 value="420"
                 min="180"
@@ -260,6 +282,7 @@
               />×<input
                 type="number"
                 aria-label="高度毫米"
+                data-i18n-aria="heightAria"
                 id="h"
                 value="594"
                 min="225"
@@ -268,33 +291,33 @@
               />mm
             </div>
             <div class="row">
-              <label><input type="checkbox" id="bleed" /> 四周预留裁切边 3 mm</label
+              <label><input type="checkbox" id="bleed" /> <span data-i18n="bleedLabel">四周预留裁切边 3 mm</span></label
               ><small id="physical"></small>
             </div>
           </section>
           <section>
             <div class="row">
-              <h2>装框预览</h2>
-              <label><input id="wallMode" type="checkbox" /> 挂墙</label>
+              <h2 data-i18n="framingHeading">装框预览</h2>
+              <label><input id="wallMode" type="checkbox" /> <span data-i18n="wallModeLabel">挂墙</span></label>
             </div>
             <div id="framing" hidden>
               <div class="row">
-                <select id="frame" aria-label="画框">
-                  <option value="walnut">胡桃木</option><option value="oak">原木</option>
-                  <option value="black">黑框</option><option value="white">白框</option>
+                <select id="frame" aria-label="画框" data-i18n-aria="frameAria">
+                  <option value="walnut" data-i18n="frameWalnut">胡桃木</option><option value="oak" data-i18n="frameOak">原木</option>
+                  <option value="black" data-i18n="frameBlack">黑框</option><option value="white" data-i18n="frameWhite">白框</option>
                 </select>
-                <select id="wall" aria-label="墙面">
-                  <option value="light">浅墙</option><option value="dark">深墙</option>
+                <select id="wall" aria-label="墙面" data-i18n-aria="wallAria">
+                  <option value="light" data-i18n="wallLight">浅墙</option><option value="dark" data-i18n="wallDark">深墙</option>
                 </select>
               </div>
-              <label class="row">卡纸<input type="range" min="0" max="100" step="1" value="40" id="mat" /><output id="matValue"></output></label>
-              <small>框条宽 18 mm。框、卡纸和墙面仅供预览，所有导出均为印刷稿。</small>
+              <label class="row"><span data-i18n="matLabel">卡纸</span><input type="range" min="0" max="100" step="1" value="40" id="mat" /><output id="matValue"></output></label>
+              <small data-i18n="framingTip">框条宽 18 mm。框、卡纸和墙面仅供预览，所有导出均为印刷稿。</small>
             </div>
           </section>
           <section>
             <div class="row">
-              <h2>配色</h2>
-              <span id="paletteName"></span><button id="reset">恢复原色</button>
+              <h2 data-i18n="paletteHeading">配色</h2>
+              <span id="paletteName"></span><button id="reset" data-i18n="resetPalette">恢复原色</button>
             </div>
             <div id="presets"></div>
             <div class="grid" id="inks"></div>
@@ -303,21 +326,21 @@
         </div>
       </div>
       <div class="actions">
-        <button id="generate" hidden>生成星图</button>
+        <button id="generate" hidden data-i18n="generateBtn">生成星图</button>
         <div class="row" id="exports">
-          <select id="format" aria-label="文件格式">
+          <select id="format" aria-label="文件格式" data-i18n-aria="formatAria">
             <option>PDF</option>
             <option>SVG</option>
             <option>PNG</option></select
           ><button id="save" disabled>导出 PDF　↓</button>
         </div>
-        <div class="sub" id="daylight" hidden>
+        <div class="sub" id="daylight" hidden data-i18n="daylightDefault">
           此时为白天。图中标出地平线以上的恒星位置，日光下通常肉眼不可见。
         </div>
-        <div class="sub" id="hint">RGB 印刷稿 · 预览显示裁切后的画面</div>
+        <div class="sub" id="hint" data-i18n="hintDefault">RGB 印刷稿 · 预览显示裁切后的画面</div>
         <div class="sub" id="dataStatus" role="status">
           <span id="dataText"></span>
-          <button id="retryData" type="button" hidden>重试下载</button>
+          <button id="retryData" type="button" hidden data-i18n="retryDataBtn">重试下载</button>
         </div>
       </div>
     </aside>

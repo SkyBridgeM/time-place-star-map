@@ -1,12 +1,389 @@
 const $ = (id) => document.getElementById(id),
   cv = document.querySelector("canvas");
-for (const [k, v] of Object.entries(sizes))
-  $("size").add(
-    new Option(
-      k + (v && k.startsWith("A") ? "　" + v.join(" × ") + " mm" : ""),
-      k,
-    ),
-  );
+
+const UI_STRINGS = {
+  zh: {
+    docTitle: (v) => "时地星图 · " + v,
+    brand: "时地星图",
+    toggleLabel: "EN",
+    navNew: "新建",
+    navOpen: "打开",
+    navSave: "保存项目",
+    compareBtn: (n) => (n === 8 ? "八版对比" : "四版对比"),
+    closeCompare: "关闭 ×",
+    compareTip: "点选一款继续编辑，保留各版配色和当前印刷设置。",
+    canvasAria: "印刷成品预览",
+    loading: "载入中…",
+    frameBtn: "装框",
+    printBtn: "印刷稿",
+    zoomBtn: "放大",
+    resetZoomBtn: "还原",
+    tabDesign: "设计",
+    tabMoment: "时间与地点",
+    tabWords: "文字与星空",
+    tabReading: "解读",
+    notesDefaultTitle: "那一天的天空",
+    readingPageLabel: "PDF 附第二页解读与图例",
+    notesEmpty: "生成星图后查看解读。",
+    localTime: "当地时间",
+    localTimeSub: "按观测地时区计算",
+    dateLabel: "日期",
+    timeLabel: "时间",
+    yearAria: "年份", yearPh: "年",
+    monthAria: "月份", monthPh: "月",
+    dayAria: "日", dayPh: "日",
+    hourAria: "小时", hourPh: "时",
+    minuteAria: "分钟", minutePh: "分",
+    secondAria: "秒", secondPh: "秒",
+    prevYears: "‹ 20 年", prevYearsAria: "前20年",
+    nextYears: "20 年 ›", nextYearsAria: "后20年",
+    collapseBtn: "收起",
+    precisionLabel: "时间精度",
+    precisionExact: "准确时间",
+    precisionApprox: "大约时间",
+    ambiguousLabel: "重复时刻",
+    locationHeading: "观测地点",
+    placePh: "城市或地址",
+    searchBtn: "搜索",
+    placeHint: "优先离线检索内置常用城市（不联网）；未命中时可按需联网查询 OpenStreetMap，或直接填写坐标。",
+    latLabel: "纬度 °", latPh: "北正南负",
+    lonLabel: "经度 °", lonPh: "东正西负",
+    zoneLabel: "时区", zonePh: "留空按坐标识别，例如 Asia/Shanghai",
+    printTextHeading: "印刷文字",
+    printLangAria: "印刷语言",
+    langClassic: "经典 · 原版标注与中文解读",
+    langZh: "中文",
+    langEn: "English",
+    langBoth: "中英双语",
+    printLangTip: "仅切换系统文字与解读。地名、标题和寄语保留原文。",
+    fontStyleLabel: "字体气质",
+    fontDefault: "版式默认",
+    fontSerif: "古籍书刊 · 粗宋配书刊宋",
+    fontCalligraphy: "诗意手书 · 毛笔楷配阅读楷",
+    fontSans: "现代极简 · 思源黑配等宽",
+    fontPackDefault: "已内置开源西文字体",
+    prepareFontsBtn: "下载开源中文字体包",
+    retryFontsBtn: "重试中文字体包",
+    printPlaceLabel: "印刷地名", printPlacePh: "默认跟随观测地点",
+    headingLabel: "标题", headingPh: "留空使用版式默认标题",
+    messageLabel: "寄语", messagePh: "可选，最多 160 字",
+    letteringTip: "文字自动预览。寄语默认自动换行，按回车可手动分行，最多 3 行。印刷文字小于 8 pt 时，请缩短文字或放大尺寸。",
+    skyDetailsHeading: "星空细节",
+    optExpanded: "扩充版画 · 13 星座",
+    optLines: "星座连线",
+    optEngravings: "古典星座版画",
+    optMoon: "月亮",
+    optSun: "太阳",
+    labelEngraving: "版画名称",
+    labelStars: "亮星与星体名称",
+    editionHeading: "版式",
+    sizeHeading: "成品尺寸",
+    portraitLabel: "竖版",
+    customSize: "自定义尺寸",
+    widthAria: "宽度毫米", heightAria: "高度毫米",
+    bleedLabel: "四周预留裁切边 3 mm",
+    framingHeading: "装框预览",
+    wallModeLabel: "挂墙",
+    frameAria: "画框",
+    frameWalnut: "胡桃木", frameOak: "原木", frameBlack: "黑框", frameWhite: "白框",
+    wallAria: "墙面",
+    wallLight: "浅墙", wallDark: "深墙",
+    matLabel: "卡纸",
+    framingTip: "框条宽 18 mm。框、卡纸和墙面仅供预览，所有导出均为印刷稿。",
+    paletteHeading: "配色",
+    resetPalette: "恢复原色",
+    customPalette: "自定义",
+    hexSuffix: "色值",
+    generateBtn: "生成星图",
+    formatAria: "文件格式",
+    daylightDefault: "此时为白天。图中标出地平线以上的恒星位置，日光下通常肉眼不可见。",
+    hintDefault: "RGB 印刷稿 · 预览显示裁切后的画面",
+    retryDataBtn: "重试下载",
+    downloadDataBtn: "下载天文数据",
+    invalidSizeStatus: "尺寸待调整",
+    minPtMsg: (f) => f + "在此尺寸下小于 8 pt，请缩短文字或选择更大尺寸。",
+    warnDims: "宽度 180–800 mm，高度不超过 1200 mm，宽高比 0.60–0.80。",
+    warnEngravingContrast: "版画与星盘对比偏低。",
+    warnStarContrast: "星点和星盘颜色太近。",
+    warnTextContrast: "文字与纸色对比偏低。",
+    warnEclipticContrast: "黄道线与星盘对比偏低。",
+    warnSmallTicks: "小幅刻度较细，建议先打样。",
+    warnLargeEngraving: "大幅版画适合远观，建议局部打样。",
+    frameOuterInfo: (d) => "仅预览　外框 " + d + " mm",
+    samplePrefix: "示例 · ",
+    noPlace: "未设置地点",
+    hintRecalc: "按观测地点和当地时间重新计算",
+    settingsChanged: "设置已更改，点击「生成星图」更新预览。",
+    serviceUnavailable: "服务暂时不可用，请检查本地程序。",
+    checkInput: "请检查输入。",
+    enterPlaceFirst: "请先输入地名",
+    searchingOnline: "正在联网查询 OpenStreetMap…",
+    searchingOffline: "正在检索内置离线城市…",
+    resultsOnlineHint: "在线结果 © OpenStreetMap contributors · 选择一个确认地点",
+    resultsOfflineHint: "离线城市匹配（未联网），选择一个确认地点：",
+    resultsOfflineEmpty: "内置城市未匹配。为保护隐私，不会自动发送地址；可手动输入经纬度，或点下方联网查询。",
+    resultsOnlineEmpty: "没有匹配项，可以直接手动输入经纬度和时区。",
+    badgeOffline: "离线",
+    badgeOnline: "在线",
+    onlineSearchBtn: "在线搜索 · OpenStreetMap（将发送当前输入的地名）",
+    searchFailed: "地名查询失败。可手动输入经纬度和时区。",
+    foldPrompt: "选择第一次或第二次",
+    foldOption: (second, v) => (second ? "第二次" : "第一次") + " · UTC" + v,
+    confirmTimeFirst: "请先确认观测时间。",
+    typesetting: "正在排版…",
+    computingSky: "正在计算星位和排版…",
+    fillMoment: "填写日期、时间和地点，搜索确认或手动输入坐标。",
+    ambiguousTimeNotice: "这个时间出现两次，请选择对应的 UTC 偏移。",
+    factsLine: (stars, utc) => stars + " 颗恒星 · 星等 ≤ 6.5 · 北上东左 · " + utc,
+    hintPng: "长边 4000 px · 无出血",
+    hintPrint: "RGB · 预览为裁切后的画面",
+    hintWithStars: (stars, png) => stars + " 颗恒星 · " + (png ? "长边 4000 px · 无出血" : "RGB · 预览为裁切后的画面"),
+    confirmDiscard: "有尚未下载保存的修改。要放弃这些修改吗？",
+    fileTooLarge: "项目文件过大。",
+    fixSizeFirst: "请先修正尺寸。",
+    projectSaved: "项目已保存。",
+    projectDownloaded: "已请求下载项目文件，可用「打开」恢复。",
+    daylightNote: (state, day) => state + (day ? " · 日光下通常看不见图中的恒星。" : " · 星位表示几何位置，不保证肉眼可见。"),
+    exportBtn: (fmt, twoPages) => "导出 " + fmt + (twoPages ? " · 2 页" : "") + "　↓",
+    exporting: "正在生成…",
+    exportedToast: "已导出文件。",
+    exportFailed: (m) => "导出失败：" + m,
+    errFourDigitYear: "请输入四位年份。",
+    errRange: (label, a, b) => label + "的范围是 " + a + "–" + b + "。",
+    errCompleteDate: "请补全年、月、日。",
+    errCompleteClock: "请填入小时和分钟，秒可留空。",
+    calTitle: (y, m) => y + " 年 " + m + " 月",
+    weekdays: ["一", "二", "三", "四", "五", "六", "日"],
+    monthBtn: (n) => n + " 月",
+    stageLabels: {
+      checking: "正在检查本地天文数据…",
+      probing: "正在测速选源…",
+      downloading: "正在下载天文数据…",
+      verifying: "正在校验数据 (SHA-256)…",
+      ready: "离线就绪 · 3/3 天文数据已校验",
+    },
+    inProgressSuffix: "（阶段进行中）",
+    dataReady: (r, total) => `离线就绪 · ${r}/${total} 天文数据已校验`,
+    fontsBusy: (r, total, detail) => `已完成 ${r}/${total} · ${detail}`,
+    fontsFailed: (e) => "字体包下载失败：" + e,
+    fontsCorrupted: (list) => "字体校验失败：" + list.join("、"),
+    fontsReady: (r, total) => `开源中文字体包已就绪（${r}/${total}）`,
+    fontsOptional: (r, total) => `已内置开源西文字体 · 可选开源中文包（${r}/${total}）`,
+    fontsPreparing: "正在准备开源中文字体包…",
+    retryingData: "正在重试获取天文数据…",
+    statusQueryFailed: "无法查询资源状态，请重试。",
+    editionSubtitles: ["博物", "刊物", "星穹", "档案", "活版典籍", "东方素笺", "天际", "子午"],
+    paletteNames: paletteNames,
+    inkLabels: labels,
+    fieldNames: { "标题": "标题", "印刷地名": "印刷地名", "寄语": "寄语" },
+  },
+  en: {
+    docTitle: (v) => "StarMap Studio · " + v,
+    brand: "StarMap Studio",
+    toggleLabel: "中文",
+    navNew: "New",
+    navOpen: "Open",
+    navSave: "Save",
+    compareBtn: (n) => "Compare " + n,
+    closeCompare: "Close ×",
+    compareTip: "Click an edition to continue editing while keeping palettes and print settings.",
+    canvasAria: "Print artwork preview",
+    loading: "Loading…",
+    frameBtn: "Frame",
+    printBtn: "Print",
+    zoomBtn: "Zoom",
+    resetZoomBtn: "Reset",
+    tabDesign: "Design",
+    tabMoment: "Time & Place",
+    tabWords: "Text & Sky",
+    tabReading: "Notes",
+    notesDefaultTitle: "The sky that day",
+    readingPageLabel: "Include page 2 sky notes & legend in PDF",
+    notesEmpty: "Generate a star map to view sky notes.",
+    localTime: "Local Time",
+    localTimeSub: "Observer's local time zone",
+    dateLabel: "Date",
+    timeLabel: "Time",
+    yearAria: "Year", yearPh: "YYYY",
+    monthAria: "Month", monthPh: "MM",
+    dayAria: "Day", dayPh: "DD",
+    hourAria: "Hour", hourPh: "HH",
+    minuteAria: "Minute", minutePh: "MM",
+    secondAria: "Second", secondPh: "SS",
+    prevYears: "‹ 20 yr", prevYearsAria: "Previous 20 years",
+    nextYears: "20 yr ›", nextYearsAria: "Next 20 years",
+    collapseBtn: "Done",
+    precisionLabel: "Time precision",
+    precisionExact: "Exact time",
+    precisionApprox: "Approximate",
+    ambiguousLabel: "DST fold",
+    locationHeading: "Location",
+    placePh: "City or address",
+    searchBtn: "Search",
+    placeHint: "Searches built-in cities offline first. Use online OpenStreetMap lookup on demand, or enter coordinates directly.",
+    latLabel: "Latitude °", latPh: "+N / −S",
+    lonLabel: "Longitude °", lonPh: "+E / −W",
+    zoneLabel: "Time zone", zonePh: "Leave blank to infer, e.g. Europe/London",
+    printTextHeading: "Print Text",
+    printLangAria: "Print language",
+    langClassic: "Classic · Original labels & Chinese notes",
+    langZh: "Chinese (中文)",
+    langEn: "English",
+    langBoth: "Bilingual (ZH / EN)",
+    printLangTip: "Switches system labels and sky notes only. Place, title, and dedication keep your text.",
+    fontStyleLabel: "Typography",
+    fontDefault: "Edition default",
+    fontSerif: "Classic Serif · Song & Book Serif",
+    fontCalligraphy: "Calligraphy · Kai Script",
+    fontSans: "Modern Sans · Sans & Mono",
+    fontPackDefault: "Open-source Latin fonts bundled",
+    prepareFontsBtn: "Download CJK Font Pack",
+    retryFontsBtn: "Retry CJK Font Pack",
+    printPlaceLabel: "Print place", printPlacePh: "Defaults to location name",
+    headingLabel: "Title", headingPh: "Leave blank for edition default",
+    messageLabel: "Dedication", messagePh: "Optional, up to 160 characters",
+    letteringTip: "Live preview. Auto-wraps by default; press Enter for manual breaks (max 3 lines). Keep print text ≥ 8 pt.",
+    skyDetailsHeading: "Sky Details",
+    optExpanded: "Expanded engravings · 13 constellations",
+    optLines: "Constellation lines",
+    optEngravings: "Classical engravings",
+    optMoon: "Moon",
+    optSun: "Sun",
+    labelEngraving: "Engraving labels",
+    labelStars: "Bright star & body labels",
+    editionHeading: "Edition",
+    sizeHeading: "Print Size",
+    portraitLabel: "Portrait",
+    customSize: "Custom size",
+    widthAria: "Width in mm", heightAria: "Height in mm",
+    bleedLabel: "3 mm bleed on all sides",
+    framingHeading: "Frame Preview",
+    wallModeLabel: "Wall",
+    frameAria: "Frame finish",
+    frameWalnut: "Walnut", frameOak: "Oak", frameBlack: "Black", frameWhite: "White",
+    wallAria: "Wall tone",
+    wallLight: "Light wall", wallDark: "Dark wall",
+    matLabel: "Mat",
+    framingTip: "18 mm frame rail. Frame, mat, and wall are preview only; exports are print-ready.",
+    paletteHeading: "Palette",
+    resetPalette: "Reset",
+    customPalette: "Custom",
+    hexSuffix: " hex",
+    generateBtn: "Generate Star Map",
+    formatAria: "Export format",
+    daylightDefault: "Daytime sky. Stars above the horizon are plotted geometrically and are not visible in daylight.",
+    hintDefault: "RGB print · preview shows trimmed artwork",
+    retryDataBtn: "Retry download",
+    downloadDataBtn: "Download astronomy data",
+    invalidSizeStatus: "Invalid size",
+    minPtMsg: (f) => f + " is under 8 pt at this size. Shorten the text or choose a larger print size.",
+    warnDims: "Width 180–800 mm, height ≤ 1200 mm, aspect ratio 0.60–0.80.",
+    warnEngravingContrast: "Low contrast between engravings and sky disk.",
+    warnStarContrast: "Stars and sky disk colors are too close.",
+    warnTextContrast: "Low contrast between text and paper.",
+    warnEclipticContrast: "Low contrast between ecliptic and sky disk.",
+    warnSmallTicks: "Fine ticks at this size; test print recommended.",
+    warnLargeEngraving: "Large engravings look best at viewing distance; proof a crop first.",
+    frameOuterInfo: (d) => "Preview only · Outer " + d + " mm",
+    samplePrefix: "Sample · ",
+    noPlace: "No location set",
+    hintRecalc: "Recalculate for observer location and local time",
+    settingsChanged: "Settings changed. Click “Generate Star Map” to update.",
+    serviceUnavailable: "Local engine unavailable. Check the running app.",
+    checkInput: "Please check your input.",
+    enterPlaceFirst: "Enter a place name first.",
+    searchingOnline: "Searching OpenStreetMap online…",
+    searchingOffline: "Searching built-in offline cities…",
+    resultsOnlineHint: "Online results © OpenStreetMap contributors · Select one to confirm",
+    resultsOfflineHint: "Offline city matches (no network) · Select one to confirm:",
+    resultsOfflineEmpty: "No built-in city match. To protect privacy, nothing was sent online; enter coordinates or search OpenStreetMap below.",
+    resultsOnlineEmpty: "No matches found. Enter latitude, longitude, and time zone manually.",
+    badgeOffline: "Offline",
+    badgeOnline: "Online",
+    onlineSearchBtn: "Search OpenStreetMap online (sends query)",
+    searchFailed: "Location lookup failed. Enter coordinates and time zone manually.",
+    foldPrompt: "Choose first or second occurrence",
+    foldOption: (second, v) => (second ? "Second" : "First") + " · UTC" + v,
+    confirmTimeFirst: "Please confirm the local time first.",
+    typesetting: "Typesetting…",
+    computingSky: "Computing sky and layout…",
+    fillMoment: "Enter date, time, and location (search or manual coordinates).",
+    ambiguousTimeNotice: "This local time occurred twice due to DST. Choose a UTC offset.",
+    factsLine: (stars, utc) => stars + " stars · mag ≤ 6.5 · N up, E left · " + utc,
+    hintPng: "4000 px tall · no bleed",
+    hintPrint: "RGB · preview shows trimmed artwork",
+    hintWithStars: (stars, png) => stars + " stars · " + (png ? "4000 px tall · no bleed" : "RGB · preview shows trimmed artwork"),
+    confirmDiscard: "You have unsaved changes. Discard them?",
+    fileTooLarge: "Project file is too large.",
+    fixSizeFirst: "Please fix the print size first.",
+    projectSaved: "Project saved.",
+    projectDownloaded: "Project download started. Use Open to restore it.",
+    daylightNote: (state, day) => state + (day ? " · Stars are not visible to the naked eye in daylight." : " · Geometric positions shown; visibility depends on sky conditions."),
+    exportBtn: (fmt, twoPages) => "Export " + fmt + (twoPages ? " · 2 pages" : "") + " ↓",
+    exporting: "Exporting…",
+    exportedToast: "Exported.",
+    exportFailed: (m) => "Export failed: " + m,
+    errFourDigitYear: "Enter a 4-digit year.",
+    errRange: (label, a, b) => label + " must be between " + a + " and " + b + ".",
+    errCompleteDate: "Enter year, month, and day.",
+    errCompleteClock: "Enter hours and minutes (seconds optional).",
+    calTitle: (y, m) => ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"][m - 1] + " " + y,
+    weekdays: ["M", "T", "W", "T", "F", "S", "S"],
+    monthBtn: (n) => ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"][n - 1],
+    stageLabels: {
+      checking: "Checking local astronomy datasets…",
+      probing: "Probing mirror speed…",
+      downloading: "Downloading astronomy data…",
+      verifying: "Verifying datasets (SHA-256)…",
+      ready: "Offline ready · 3/3 astronomy datasets verified",
+    },
+    inProgressSuffix: " (in progress)",
+    dataReady: (r, total) => `Offline ready · ${r}/${total} astronomy datasets verified`,
+    fontsBusy: (r, total, detail) => `Completed ${r}/${total} · ${detail}`,
+    fontsFailed: (e) => "Font pack download failed: " + e,
+    fontsCorrupted: (list) => "Font verification failed: " + list.join(", "),
+    fontsReady: (r, total) => `Open-source CJK font pack ready (${r}/${total})`,
+    fontsOptional: (r, total) => `Latin fonts bundled · Optional CJK pack (${r}/${total})`,
+    fontsPreparing: "Preparing open-source CJK font pack…",
+    retryingData: "Retrying astronomy data download…",
+    statusQueryFailed: "Could not check local resources. Please retry.",
+    editionSubtitles: ["Classic", "Poster", "Galaxy", "Atlas", "Letterpress", "Scroll", "Split", "Swiss"],
+    paletteNames: ["Original", "Pine", "Cobalt", "Terracotta", "Wine", "Mono", "Amber", "Plum", "Frost", "Moss", "Sunset", "Gold"],
+    inkLabels: [
+      ["Paper", "Sky Disk", "Stars", "Title & Note", "Coords & Rim", "Engravings & Grid"],
+      ["Paper", "Sky Disk", "Stars", "Masthead", "Body Text", "Constellations"],
+      ["Background", "Sky Base", "Stars", "Title & Place", "Note & Planets", "Halo & Milky Way"],
+      ["Paper", "Sky Disk", "Stars", "Title & Text", "Ecliptic & Planets", "Grid & Ticks"],
+      ["Cotton Paper", "Deep Ink", "Paper White", "Title", "Cinnabar", "Secondary Text"],
+      ["Xuan Paper", "Sumi Ink", "Paper White", "Title", "Seal Red", "Inscription"],
+      ["Midnight Sky", "Sky Disk", "Stars", "Paper Band", "Horizon Line", "Constellations"],
+      ["Background", "Sky Disk", "Stars", "Title", "Meridian", "Grid"],
+    ],
+    fieldNames: { "标题": "Title", "印刷地名": "Print place", "寄语": "Dedication" },
+  },
+};
+
+let uiLang = "zh";
+let lastDataInfo = null;
+let lastAnswer = null;
+const t = (key, ...args) => {
+  const entry = UI_STRINGS[uiLang][key];
+  return typeof entry === "function" ? entry(...args) : entry;
+};
+
+function populateSizes() {
+  const current = $("size").value || "A2";
+  $("size").replaceChildren();
+  for (const [k, v] of Object.entries(sizes)) {
+    const label =
+      k === "自定义尺寸"
+        ? t("customSize")
+        : k + (v && k.startsWith("A") ? (uiLang === "en" ? " · " : "　") + v.join(" × ") + " mm" : "");
+    $("size").add(new Option(label, k));
+  }
+  $("size").value = current;
+}
+populateSizes();
 let id = 0,
   inks = originals.map((a) => a.slice()),
   serial = 0,
@@ -47,19 +424,19 @@ function change(i, h) {
   recolor();
 }
 function refresh() {
-  $("paletteName").textContent = paletteNames[selected[id]] || "自定义";
+  $("paletteName").textContent = t("paletteNames")[selected[id]] || t("customPalette");
   document
     .querySelectorAll(".sw")
     .forEach((b, n) => b.classList.toggle("active", n === selected[id]));
 }
 function controls() {
-  $("name").textContent = "0" + (id + 1) + "　" + editions[id];
+  $("name").textContent = "0" + (id + 1) + (uiLang === "en" ? " · " : "　") + editions[id];
   $("inks").replaceChildren();
   $("presets").replaceChildren();
   document
     .querySelectorAll(".tile")
     .forEach((b, n) => b.setAttribute("aria-pressed", id === n));
-  paletteNames.forEach((n, j) => {
+  t("paletteNames").forEach((n, j) => {
     let b = document.createElement("button");
     b.className = "sw";
     b.title = n;
@@ -76,7 +453,7 @@ function controls() {
       ' 68%)"></i>';
     $("presets").append(b);
   });
-  labels[id].forEach((l, i) => {
+  (t("inkLabels")[id] || labels[id]).forEach((l, i) => {
     let row = document.createElement("div");
     row.className = "ink";
     row.innerHTML =
@@ -88,7 +465,8 @@ function controls() {
       l +
       '</b><input aria-label="' +
       l +
-      '色值" class=hex maxlength=7 pattern="#[0-9a-fA-F]{6}" value="' +
+      t("hexSuffix") +
+      '" class=hex maxlength=7 pattern="#[0-9a-fA-F]{6}" value="' +
       ink(i) +
       '"></div>';
     let [picker, hex] = row.querySelectorAll("input");
@@ -146,7 +524,7 @@ function check(allowDraft = false) {
   );
   if (art && !updating)
     $("notice").textContent = small
-      ? small + "在此尺寸下小于 8 pt，请缩短文字或选择更大尺寸。"
+      ? t("minPtMsg", t("fieldNames")[small] || small)
       : "";
   $("compare").disabled = !ok || !art || updating || job || fontsBusy;
   $("save").disabled = $("compare").disabled || !!small;
@@ -155,31 +533,30 @@ function check(allowDraft = false) {
       [w + b * 2, h + b * 2].map((x) => +x.toFixed(1)).join(" × ") +
       " mm"
     : "";
-  $("status").textContent = ok ? w + " × " + h + " mm" : "尺寸待调整";
+  $("status").textContent = ok ? w + " × " + h + " mm" : t("invalidSizeStatus");
   const warnings = [];
   let c = inks[id];
   if (!ok)
-    warnings.push("宽度 180–800 mm，高度不超过 1200 mm，宽高比 0.60–0.80。");
+    warnings.push(t("warnDims"));
   else {
     if (id === 0 && contrast(c[1], c[5]) < 2)
-      warnings.push("版画与星盘对比偏低。");
-    if (contrast(c[1], c[2]) < 3) warnings.push("星点和星盘颜色太近。");
+      warnings.push(t("warnEngravingContrast"));
+    if (contrast(c[1], c[2]) < 3) warnings.push(t("warnStarContrast"));
     if (
       contrast(c[0], c[3]) < 3 ||
       contrast(c[0], c[4]) < 3 ||
       (id === 0 && contrast(c[0], c[1]) < 3)
     )
-      warnings.push("文字与纸色对比偏低。");
+      warnings.push(t("warnTextContrast"));
     if (id === 3 && contrast(c[1], c[4]) < 2)
-      warnings.push("黄道线与星盘对比偏低。");
+      warnings.push(t("warnEclipticContrast"));
     if (w < 275 && (id === 0 || id === 3))
-      warnings.push("小幅刻度较细，建议先打样。");
-    if (id === 0 && w >= 500) warnings.push("大幅版画适合远观，建议局部打样。");
+      warnings.push(t("warnSmallTicks"));
+    if (id === 0 && w >= 500) warnings.push(t("warnLargeEngraving"));
   }
   $("warnings").textContent = warnings.join(" ");
   return ok && (allowDraft || !small);
 }
-const editionNames = ["博物", "刊物", "星穹", "档案", "活版典籍", "东方素笺", "天际", "子午"];
 if (desktop) $("editions").classList.add("eight");
 editions.forEach((name, n) => {
   let b = document.createElement("button");
@@ -187,7 +564,7 @@ editions.forEach((name, n) => {
   b.innerHTML = '<i style="background:#' + originals[n][1] + '"></i>' + name;
   if (desktop) {
     const label = document.createElement("span");
-    label.textContent = editionNames[n];
+    label.textContent = t("editionSubtitles")[n];
     b.append(label);
   }
   b.onclick = () => {
@@ -219,7 +596,7 @@ function updateFrame() {
   const {enabled, mat_mm} = frameSettings();
   $("framing").hidden = !enabled;
   $("framed").setAttribute("aria-pressed", enabled);
-  $("framed").textContent = enabled ? "印刷稿" : "装框";
+  $("framed").textContent = enabled ? t("printBtn") : t("frameBtn");
   $("matValue").textContent = mat_mm + " mm";
   $("stage").classList.toggle("mounted", enabled);
   $("stage").dataset.wall = $("wall").value;
@@ -253,7 +630,7 @@ function layoutPreview() {
       : Math.min((box.clientWidth - 32) / w, (box.clientHeight - 36) / h);
   box.style.setProperty("--rail", 18 * scale + "px");
   box.style.setProperty("--mat", mat_mm * scale + "px");
-  $("frameInfo").textContent = "仅预览　外框 " + outer.map(x => +x.toFixed(1)).join(" × ") + " mm";
+  $("frameInfo").textContent = t("frameOuterInfo", outer.map(x => +x.toFixed(1)).join(" × "));
   $("frameInfo").hidden = !enabled;
   cv.style.width = w * scale + "px";
   cv.style.height = h * scale + "px";
@@ -265,7 +642,7 @@ function draw() {
 }
 function zoom() {
   let on = $("stage").classList.toggle("zoom");
-  $("zoom").textContent = on ? "还原" : "放大";
+  $("zoom").textContent = on ? t("resetZoomBtn") : t("zoomBtn");
   $("mount").style.transformOrigin = "50% 50%";
 }
 cv.onclick = $("zoom").onclick = zoom;
@@ -330,8 +707,8 @@ document
   .forEach((b) => (b.onclick = () => tab(b.dataset.tab)));
 function updateMeta() {
   $("caption").textContent =
-    (isDemo ? "示例 · " : "") +
-    ($("label").value || $("place").value || "未设置地点");
+    (isDemo ? t("samplePrefix") : "") +
+    ($("label").value || $("place").value || t("noPlace"));
   $("meta").textContent = [
     $("date").value.replaceAll("-", "."),
     $("clock").value,
@@ -346,17 +723,18 @@ function clearArtwork(msg, retainScenes = false) {
   updating = false;
   serial++;
   art = null;
+  lastAnswer = null;
   $("mount").style.visibility = "hidden";
   $("frameInfo").hidden = true;
   $("notice").textContent = msg;
   $("facts").textContent = "";
-  $("notesTitle").textContent = "那一天的天空";
-  $("skyNotes").textContent = "生成星图后查看解读。";
+  $("notesTitle").textContent = t("notesDefaultTitle");
+  $("skyNotes").textContent = t("notesEmpty");
   $("daylight").hidden = true;
   $("generate").hidden = false;
   $("generate").disabled = false;
   $("exports").hidden = true;
-  $("hint").textContent = "按观测地点和当地时间重新计算";
+  $("hint").textContent = t("hintRecalc");
   updateMeta();
   check();
 }
@@ -399,7 +777,7 @@ function edited(e) {
     if (art) queueWords();
     return;
   }
-  clearArtwork("设置已更改，点击「生成星图」更新预览。");
+  clearArtwork(t("settingsChanged"));
 }
 for (let el of document.querySelectorAll(
   "#moment input:not(#picker input),#moment select,#words input,#words textarea",
@@ -471,20 +849,20 @@ async function api(operation, payload) {
   });
   if (operation === "export" && res.ok) return res.blob();
   if (!res.headers.get("content-type")?.includes("json"))
-    throw new Error("服务暂时不可用，请检查本地程序。");
+    throw new Error(t("serviceUnavailable"));
   const obj = await res.json();
-  if (!res.ok) throw new Error(obj.error || "请检查输入。");
+  if (!res.ok) throw new Error(obj.error || t("checkInput"));
   return obj;
 }
 async function runSearch(mode) {
   let query = $("place").value.trim(),
     seq = ++searchSeq;
   if (!query) {
-    toast("请先输入地名");
+    toast(t("enterPlaceFirst"));
     return;
   }
   $("results").textContent =
-    mode === "online" ? "正在联网查询 OpenStreetMap…" : "正在检索内置离线城市…";
+    mode === "online" ? t("searchingOnline") : t("searchingOffline");
   $("placeHint").hidden = true;
   try {
     const list = await api("search", { query, mode });
@@ -494,14 +872,11 @@ async function runSearch(mode) {
     hint.className = "results-hint";
     if (list.length) {
       hint.textContent =
-        mode === "online"
-          ? "在线结果 © OpenStreetMap contributors · 选择一个确认地点"
-          : "离线城市匹配（未联网），选择一个确认地点：";
+        mode === "online" ? t("resultsOnlineHint") : t("resultsOfflineHint");
     } else if (mode === "offline") {
-      hint.textContent =
-        "内置城市未匹配。为保护隐私，不会自动发送地址；可手动输入经纬度，或点下方联网查询。";
+      hint.textContent = t("resultsOfflineEmpty");
     } else {
-      hint.textContent = "没有匹配项，可以直接手动输入经纬度和时区。";
+      hint.textContent = t("resultsOnlineEmpty");
     }
     $("results").append(hint);
     for (const v of list) {
@@ -519,7 +894,7 @@ async function runSearch(mode) {
         (v.timezone ? " · " + v.timezone : "");
       const badge = document.createElement("i");
       badge.className = "badge";
-      badge.textContent = v.source === "OfflineCities" ? "离线" : "在线";
+      badge.textContent = v.source === "OfflineCities" ? t("badgeOffline") : t("badgeOnline");
       meta.append(badge);
       b.append(title, meta);
       b.onclick = () => {
@@ -536,13 +911,13 @@ async function runSearch(mode) {
       const online = document.createElement("button");
       online.type = "button";
       online.id = "onlineSearch";
-      online.textContent = "在线搜索 · OpenStreetMap（将发送当前输入的地名）";
+      online.textContent = t("onlineSearchBtn");
       online.onclick = () => runSearch("online");
       $("results").append(online);
     }
   } catch (e) {
     if (seq === searchSeq)
-      $("results").textContent = "地名查询失败。可手动输入经纬度和时区。";
+      $("results").textContent = t("searchFailed");
   }
 }
 $("search").onclick = () => runSearch("offline");
@@ -551,9 +926,9 @@ $("place").onkeydown = (e) => {
 };
 function foldOptions(map, value) {
   $("ambiguous").hidden = !Object.keys(map).length;
-  $("fold").replaceChildren(new Option("选择第一次或第二次", ""));
+  $("fold").replaceChildren(new Option(t("foldPrompt"), ""));
   for (let [k, v] of Object.entries(map))
-    $("fold").add(new Option((+k ? "第二次" : "第一次") + " · UTC" + v, k));
+    $("fold").add(new Option(t("foldOption", !!+k, v), k));
   $("fold").value = value ?? "";
 }
 $("language").onchange = () => {
@@ -567,7 +942,7 @@ $("fontStyle").onchange = () => {
 };
 function syncLabels() {
   $("expanded").parentElement.hidden = id !== 0 || !$("engravings").checked;
-  $("labelKind").textContent = id === 3 ? "亮星与星体名称" : "版画名称";
+  $("labelKind").textContent = id === 3 ? t("labelStars") : t("labelEngraving");
   $("labels").parentElement.hidden =
     id !== 3 && (id !== 0 || !$("engravings").checked);
 }
@@ -609,7 +984,7 @@ async function sceneFor(n, seq, quality = "preview") {
     if (desktop) return sceneFor(n, seq, quality);
     const words = await api("words", latest);
     if (seq !== serial) return;
-    if (!words.items) throw Error("请先确认观测时间。");
+    if (!words.items) throw Error(t("confirmTimeFirst"));
     await prepare(words.items, quality);
     if (seq !== serial) return;
     scene = {
@@ -651,7 +1026,7 @@ $("compare").onclick = async () => {
   const cards = editions.map((name, n) => {
     const card = document.createElement("button");
     card.disabled = true;
-    card.innerHTML = "<span>正在排版…</span><b>" + name + "</b>";
+    card.innerHTML = "<span>" + t("typesetting") + "</span><b>" + name + "</b>";
     card.setAttribute("aria-pressed", n === id);
     card.onclick = () => {
       dialog.close();
@@ -686,7 +1061,7 @@ async function load(n) {
   if ($("heading").dataset.example)
     $("heading").value = id === 2 ? "" : sample.display_metadata.title;
   controls();
-  clearArtwork("正在计算星位和排版…", true);
+  clearArtwork(t("computingSky"), true);
   for (let k of options)
     $(k).parentElement.hidden =
       (k === "lines" && id === 2) ||
@@ -707,7 +1082,7 @@ async function load(n) {
     ev.latitude === "" ||
     ev.longitude === ""
   ) {
-    $("notice").textContent = "填写日期、时间和地点，搜索确认或手动输入坐标。";
+    $("notice").textContent = t("fillMoment");
     tab("moment");
     return;
   }
@@ -719,26 +1094,23 @@ async function load(n) {
     foldOptions(answer.offsets, answer.fold);
     if (!answer.items) {
       tab("moment");
-      $("notice").textContent = "这个时间出现两次，请选择对应的 UTC 偏移。";
+      $("notice").textContent = t("ambiguousTimeNotice");
       return;
     }
 
     minScale = answer.min_scale;
     art = answer.items;
+    lastAnswer = answer;
     offset = answer.offset;
     $("zone").value = answer.timezone;
     updateMeta();
-    $("facts").textContent =
-      answer.stars.toLocaleString() +
-      " 颗恒星 · 星等 ≤ 6.5 · 北上东左 · " +
-      answer.utc;
+    $("facts").textContent = t("factsLine", answer.stars.toLocaleString(), answer.utc);
     showReading(answer);
-    $("hint").textContent =
-      answer.stars.toLocaleString() +
-      " 颗恒星 · " +
-      ($("format").value === "PNG"
-        ? "长边 4000 px · 无出血"
-        : "RGB · 预览为裁切后的画面");
+    $("hint").textContent = t(
+      "hintWithStars",
+      answer.stars.toLocaleString(),
+      $("format").value === "PNG",
+    );
     $("notice").textContent = "";
     $("generate").hidden = true;
     $("exports").hidden = false;
@@ -860,7 +1232,7 @@ function restore(c, demo = false) {
   return load(Math.max(index, 0));
 }
 function confirmReset() {
-  return !dirty || confirm("有尚未下载保存的修改。要放弃这些修改吗？");
+  return !dirty || confirm(t("confirmDiscard"));
 }
 // The host owns paths. Only commit a selected file after validation and consent.
 const hostBridge = window.__TAURI_INTERNALS__ && {
@@ -915,7 +1287,7 @@ $("file").onchange = async () => {
   $("file").value = "";
   if (!file) return;
   try {
-    if (file.size > 1000000) throw Error("项目文件过大。");
+    if (file.size > 1000000) throw Error(t("fileTooLarge"));
     const c = await api("open", { data: await file.text() });
     if (confirmReset()) restore(c);
   } catch (e) {
@@ -991,7 +1363,7 @@ async function saveProject(action) {
     return;
   }
   if (!check(true)) {
-    toast("请先修正尺寸。");
+    toast(t("fixSizeFirst"));
     return;
   }
   const doc = projectDocument();
@@ -999,7 +1371,7 @@ async function saveProject(action) {
     const data = JSON.stringify(doc, null, 2);
     if (await hostBridge.call(action, { data, name: fileName() + ".starmap" })) {
       if (data === JSON.stringify(projectDocument(), null, 2)) dirty = false;
-      toast("项目已保存。");
+      toast(t("projectSaved"));
     }
     return;
   }
@@ -1010,7 +1382,7 @@ async function saveProject(action) {
     ".starmap",
   );
   dirty = false;
-  toast("已请求下载项目文件，可用「打开」恢复。");
+  toast(t("projectDownloaded"));
 };
 window.onbeforeunload = (e) => {
   if (dirty) {
@@ -1059,26 +1431,25 @@ function showReading({reading, sky, daylight}) {
   add("h3", reading.method);
   add("p", reading.guidance.join(" "));
   $("daylight").hidden = sky.light === "夜间" && !sky.polar;
-  $("daylight").textContent = reading.state + (daylight
-    ? " · 日光下通常看不见图中的恒星。"
-    : " · 星位表示几何位置，不保证肉眼可见。");
+  $("daylight").textContent = t("daylightNote", reading.state, daylight);
 }
 function buttonText() {
   const fmt = $("format").value;
-  return "导出 " + fmt + (fmt === "PDF" && $("readingPage").checked ? " · 2 页" : "") + "　↓";
+  return t("exportBtn", fmt, fmt === "PDF" && $("readingPage").checked);
 }
 $("format").onchange = () => {
   $("save").textContent = buttonText();
-  $("hint").textContent =
-    $("format").value === "PNG"
-      ? "长边 4000 px · 无出血"
-      : "RGB · 预览为裁切后的画面";
+  $("hint").textContent = lastAnswer
+    ? t("hintWithStars", lastAnswer.stars.toLocaleString(), $("format").value === "PNG")
+    : $("format").value === "PNG"
+      ? t("hintPng")
+      : t("hintPrint");
 };
 $("save").onclick = async () => {
   if (!check() || job || !art || updating || fontsBusy) return;
   job = true;
   check();
-  $("save").textContent = "正在生成…";
+  $("save").textContent = t("exporting");
   try {
     const revision = serial;
     // Another Studio tab may have installed or repaired fonts since preview.
@@ -1096,7 +1467,7 @@ $("save").onclick = async () => {
     if (hostBridge) {
       if (await hostBridge.call("export", {
         format: fmt.toLowerCase(), project: projectDocument(), name: name + suffix,
-      })) toast("已导出文件。");
+      })) toast(t("exportedToast"));
       return;
     }
     const file = await api("export", {
@@ -1105,7 +1476,7 @@ $("save").onclick = async () => {
     });
     download(file, suffix, name);
   } catch (e) {
-    toast("导出失败：" + e.message);
+    toast(t("exportFailed", e.message));
   } finally {
     job = false;
     $("save").textContent = buttonText();
@@ -1166,19 +1537,14 @@ function createMomentPicker() {
       if (bad && !error)
         error =
           i === 0
-            ? "请输入四位年份。"
-            : el.getAttribute("aria-label") +
-              "的范围是 " +
-              min[i] +
-              "–" +
-              max(i) +
-              "。";
+            ? t("errFourDigitYear")
+            : t("errRange", el.getAttribute("aria-label"), min[i], max[i]);
     });
     if (!error && requireComplete) {
       if (!$("date").value && fields.slice(0, 3).some((el) => el.value))
-        error = "请补全年、月、日。";
+        error = t("errCompleteDate");
       else if (!$("clock").value && fields.slice(3).some((el) => el.value))
-        error = "请填入小时和分钟，秒可留空。";
+        error = t("errCompleteClock");
     }
     $("momentError").textContent = error;
     return !error;
@@ -1201,14 +1567,14 @@ function createMomentPicker() {
       i === 0
         ? startYear + " – " + (startYear + 19)
         : calendar
-          ? value(0) + " 年 " + value(1) + " 月"
+          ? t("calTitle", value(0), value(1))
           : fields[i].getAttribute("aria-label");
     grid.style.setProperty("--columns", [4, 4, 7, 6, 10, 10][i]);
     grid.toggleAttribute("data-dense", i >= 4);
     if (calendar) {
       const first = new Date(0);
       first.setUTCFullYear(value(0), value(1) - 1, 1);
-      for (const name of "一二三四五六日") {
+      for (const name of t("weekdays")) {
         const label = document.createElement("span");
         label.textContent = name;
         grid.append(label);
@@ -1220,7 +1586,7 @@ function createMomentPicker() {
       last = i === 0 ? startYear + 19 : max(i);
     for (let n = first; n <= last; n++) {
       const button = document.createElement("button");
-      button.textContent = i === 1 ? n + " 月" : i >= 3 ? pad(n) : String(n);
+      button.textContent = i === 1 ? t("monthBtn", n) : i >= 3 ? pad(n) : String(n);
       button.setAttribute("aria-pressed", String(valid(i) && value(i) === n));
       button.onclick = () => {
         write(i, n);
@@ -1365,6 +1731,7 @@ function createMomentPicker() {
   });
   return {
     validate,
+    redraw: drawChoices,
     restore() {
       close();
       $("momentError").textContent = "";
@@ -1385,28 +1752,24 @@ let dataPollTimer = null;
 function renderDataStatus(info) {
   const box = $("dataStatus");
   if (!box || !info) return;
-  const stageLabels = {
-    checking: "正在检查本地天文数据…",
-    probing: "正在测速选源…",
-    downloading: "正在下载天文数据…",
-    verifying: "正在校验数据 (SHA-256)…",
-    ready: "离线就绪 · 3/3 天文数据已校验",
-  };
-  let text = info.message || stageLabels[info.stage] || "";
+  lastDataInfo = info;
+  const stageLabels = t("stageLabels");
+  let text = (uiLang === "zh" ? info.message : "") || stageLabels[info.stage] || info.message || "";
   if (info.stage === "downloading" && info.downloaded != null) {
+    const base = uiLang === "zh" ? info.message : stageLabels.downloading;
     if (info.total) {
       const pct = Math.min(100, Math.round((info.downloaded * 100) / info.total));
-      text = `${info.message} (${pct}%)`;
+      text = `${base} (${pct}%)`;
     } else {
-      text = `${info.message}（阶段进行中）`;
+      text = `${base}${t("inProgressSuffix")}`;
     }
   } else if (info.offline_ready && !info.busy) {
-    text = `离线就绪 · ${info.ready_count}/${info.total_count} 天文数据已校验`;
+    text = t("dataReady", info.ready_count, info.total_count);
   }
   box.dataset.state = info.busy ? "busy" : info.offline_ready ? "ready" : info.stage || "needs_data";
   $("dataText").textContent = text;
   if (!art && info.busy && text) $("notice").textContent = text;
-  if (desktop) $("retryData").textContent = info.error ? "重试下载" : "下载天文数据";
+  if (desktop) $("retryData").textContent = info.error ? t("retryDataBtn") : t("downloadDataBtn");
   $("retryData").hidden = info.busy || info.offline_ready;
   if (info.fonts && $("fontPackStatus")) {
     const f = info.fonts;
@@ -1415,20 +1778,20 @@ function renderDataStatus(info) {
     const finished = fontsBusy && !f.busy;
     fontsBusy = !!f.busy;
     const transfers = (f.transfers || []).map((item) => {
-      if (item.stage !== "downloading") return item.message;
+      if (item.stage !== "downloading") return uiLang === "zh" ? item.message : (stageLabels[item.stage] || item.stage);
       const amount = item.total
         ? Math.floor(100 * item.downloaded / item.total) + "%"
         : (item.downloaded / 1048576).toFixed(1) + " MiB";
       return item.label + " " + amount;
     });
     $("fontPackStatus").textContent = f.busy
-      ? `已完成 ${f.ready_count}/${f.total_count} · ${transfers.join(" · ") || f.message}`
-      : f.error ? "字体包下载失败：" + f.error
-      : f.corrupted.length ? "字体校验失败：" + f.corrupted.join("、")
-      : f.ready ? `开源中文字体包已就绪（${f.ready_count}/${f.total_count}）`
-      : `已内置开源西文字体 · 可选开源中文包（${f.ready_count}/${f.total_count}）`;
+      ? t("fontsBusy", f.ready_count, f.total_count, transfers.join(" · ") || f.message)
+      : f.error ? t("fontsFailed", f.error)
+      : f.corrupted.length ? t("fontsCorrupted", f.corrupted)
+      : f.ready ? t("fontsReady", f.ready_count, f.total_count)
+      : t("fontsOptional", f.ready_count, f.total_count);
     $("prepareFonts").hidden = f.busy || (f.ready && !f.error);
-    $("prepareFonts").textContent = f.error || f.corrupted.length ? "重试中文字体包" : "下载开源中文字体包";
+    $("prepareFonts").textContent = f.error || f.corrupted.length ? t("retryFontsBtn") : t("prepareFontsBtn");
     if (!fontsBusy) {
       fontRevision = revision;
       if (changed || finished) {
@@ -1450,7 +1813,7 @@ $("prepareFonts").onclick = async () => {
   fontsBusy = true;
   check();
   $("prepareFonts").hidden = true;
-  $("fontPackStatus").textContent = "正在准备开源中文字体包…";
+  $("fontPackStatus").textContent = t("fontsPreparing");
   try {
     const info = await api("prepare-fonts", {});
     ++statusRequest;
@@ -1459,7 +1822,7 @@ $("prepareFonts").onclick = async () => {
     fontsBusy = false;
     $("prepareFonts").hidden = false;
     check();
-    toast("字体包下载失败：" + e.message);
+    toast(t("fontsFailed", e.message));
     refreshDataStatus();
   }
 };
@@ -1472,7 +1835,7 @@ async function refreshDataStatus(required = false) {
       return;
     }
     const res = await studioFetch("/studio/api/data-status", { cache: "no-store" });
-    if (!res.ok) throw Error("无法查询资源状态，请重试。");
+    if (!res.ok) throw Error(t("statusQueryFailed"));
     const info = await res.json();
     if (request === statusRequest || required) renderDataStatus(info);
   } catch (error) {
@@ -1484,7 +1847,7 @@ async function refreshDataStatus(required = false) {
 }
 $("retryData").onclick = async () => {
   $("retryData").hidden = true;
-  $("dataText").textContent = "正在重试获取天文数据…";
+  $("dataText").textContent = t("retryingData");
   try {
     const info = await api("prepare-data", {});
     renderDataStatus(info);
@@ -1497,6 +1860,73 @@ $("retryData").onclick = async () => {
     $("retryData").hidden = false;
   }
 };
+
+function applyUiLang(lang, persist = false) {
+  uiLang = lang === "en" ? "en" : "zh";
+  document.documentElement.lang = uiLang === "en" ? "en" : "zh-CN";
+  const ver = document.querySelector("header small")?.textContent || "2.0.0";
+  document.title = t("docTitle", ver);
+  $("uiLang").textContent = t("toggleLabel");
+  document.querySelectorAll("[data-i18n]").forEach((el) => {
+    el.textContent = t(el.dataset.i18n);
+  });
+  document.querySelectorAll("[data-i18n-placeholder]").forEach((el) => {
+    el.placeholder = t(el.dataset.i18nPlaceholder);
+  });
+  document.querySelectorAll("[data-i18n-aria]").forEach((el) => {
+    el.setAttribute("aria-label", t(el.dataset.i18nAria));
+  });
+  $("compare").textContent = t("compareBtn", editions.length);
+  $("compareTitle").textContent = t("compareBtn", editions.length);
+  document.querySelectorAll("#editions .tile span").forEach((span, n) => {
+    span.textContent = t("editionSubtitles")[n];
+  });
+  populateSizes();
+  controls();
+  updateFrame();
+  if ($("stage").classList.contains("zoom")) $("zoom").textContent = t("resetZoomBtn");
+  else $("zoom").textContent = t("zoomBtn");
+  syncLabels();
+  updateMeta();
+  if (!job) $("save").textContent = buttonText();
+  if (lastAnswer) {
+    $("facts").textContent = t("factsLine", lastAnswer.stars.toLocaleString(), lastAnswer.utc);
+    $("hint").textContent = t(
+      "hintWithStars",
+      lastAnswer.stars.toLocaleString(),
+      $("format").value === "PNG",
+    );
+    showReading(lastAnswer);
+  } else {
+    $("notesTitle").textContent = t("notesDefaultTitle");
+    $("skyNotes").textContent = t("notesEmpty");
+    $("hint").textContent = $("format").value === "PNG" ? t("hintPng") : t("hintPrint");
+  }
+  picker.redraw();
+  if (lastDataInfo) renderDataStatus(lastDataInfo);
+  check(true);
+  if (desktop) {
+    api("set-ui-lang", { lang: uiLang, persist }).catch(() => {});
+  } else if (persist) {
+    try { localStorage.setItem("tpsm_ui_lang", uiLang); } catch {}
+  }
+}
+
+$("uiLang").onclick = () => applyUiLang(uiLang === "zh" ? "en" : "zh", true);
+
+(async () => {
+  let initial = null;
+  if (desktop) {
+    try { initial = await api("get-ui-lang", {}); } catch {}
+  } else {
+    try { initial = localStorage.getItem("tpsm_ui_lang"); } catch {}
+  }
+  if (!initial) {
+    initial = /^zh/i.test(navigator.language || "") ? "zh" : "en";
+  }
+  applyUiLang(initial, false);
+})();
+
 refreshDataStatus();
 
 if (hostBridge) {

@@ -47,7 +47,7 @@
       for (const fmt of ["SVG", "PNG", "PDF"]) {
         change("format", fmt, "change");
         await $("save").onclick();
-        assert($("toast").textContent === "已导出文件。", $("toast").textContent);
+        assert(["已导出文件。", "Exported."].includes($("toast").textContent), $("toast").textContent);
       }
       originalExported = true;
     }
