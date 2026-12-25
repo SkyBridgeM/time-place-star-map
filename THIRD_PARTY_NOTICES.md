@@ -103,16 +103,14 @@ Studio can optionally download and SHA-256-verify seven static Chinese fonts int
 
 When the optional Chinese font pack is not downloaded, Studio falls back to local system fonts. Users relying on local system fonts should check each installed font's license for commercial use.
 
-## Desktop and local server
+## Desktop v2.0 (Pure-Rust engine)
 
-The macOS app uses [Tauri](https://github.com/tauri-apps/tauri) (MIT or Apache-2.0)
-and bundles a Python engine with [PyInstaller](https://pyinstaller.org/en/stable/license.html).
-Both desktop and browser Studio use [FastAPI](https://github.com/fastapi/fastapi)
-(MIT) and [Uvicorn](https://github.com/Kludex/uvicorn) (BSD-3-Clause).
-The desktop engine ships their license texts in `licenses/fastapi` and
-`licenses/uvicorn`. Browser installations use `requirements-gui.txt`.
-Each third-party package retains its own license.
+The macOS desktop application (v2.0.0+) is built with [Tauri](https://github.com/tauri-apps/tauri) (MIT / Apache-2.0) and links the pure-Rust `starmap-core` library directly with zero bundled Python runtime or C++ Skia dependency. Key Rust crates and data attributions (see `rust/starmap-core/licenses/` for full texts):
+- **Astronomy & time tables**: IAU 2006/2000B coefficients, IERS daily ΔT, and leap-second tables derived from [Skyfield](https://rhodesmill.org/skyfield/) (MIT, Brandon Rhodes).
+- **Offline time zone boundaries**: `rust/starmap-core/data/zones.bin.gz` is derived from [Timezone Boundary Builder](https://github.com/evansiroky/timezone-boundary-builder) / [tzf-dist](https://github.com/ringsaturn/tzf-dist/blob/main/LICENSE_DATA) and © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright), licensed under **ODbL 1.0**; cross-platform civil time rules use the Public Domain IANA Time Zone Database.
+- **Procedural Milky Way compatibility**: PCG64/SeedSequence and bicubic resampling formulas acknowledge [NumPy](https://numpy.org/) (BSD-3-Clause), PCG (MIT/Apache-2.0), and [Pillow](https://python-pillow.org/) (MIT-CMU).
+- **Typography & export**: `rustybuzz` (MIT), `ttf-parser` (MIT / Apache-2.0), `tiny-skia` (BSD-3-Clause), `pdf-writer` (MIT / Apache-2.0), `png` / `jpeg-encoder` / `jpeg-decoder` (MIT / Apache-2.0; *this software is based in part on the work of the Independent JPEG Group*).
 
-## Native file export
+## Legacy browser studio & Python CLI
 
-Skia (through skia-python) draws the PNG and vector PDF. Pillow decodes texture layers. pypdf writes physical page and trim boxes and checks the resulting dimensions. These dependencies are installed from [requirements.txt](requirements.txt). See the [Skia license](https://skia.googlesource.com/skia/+/main/LICENSE) and the [skia-python project](https://github.com/kyamagu/skia-python).
+Browser installations and the Python Agent Skill use [FastAPI](https://github.com/fastapi/fastapi) (MIT), [Uvicorn](https://github.com/Kludex/uvicorn) (BSD-3-Clause), [Skyfield](https://rhodesmill.org/skyfield/) (MIT), [tzfpy](https://github.com/ringsaturn/tzfpy) (MIT + ODbL data), Skia (`skia-python`), Pillow, and `pypdf` installed from [requirements.txt](requirements.txt) and [requirements-gui.txt](requirements-gui.txt). Each third-party package retains its own license.

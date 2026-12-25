@@ -24,7 +24,7 @@ async function main() {
     for (const [name, test] of Object.entries(suites)) {
       const out = path.join(run,name) + path.sep;
       fs.mkdirSync(out);
-      const page = await browser.newPage({viewport:{width:1440,height:960}});
+      const page = await browser.newPage({viewport:{width:1440,height:960}, locale:"zh-CN"});
       page.setDefaultTimeout(60000);
       const errors = [];
       page.on("pageerror", error => errors.push(error));
